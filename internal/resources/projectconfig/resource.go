@@ -404,7 +404,6 @@ type ProjectConfigResourceModel struct {
 	SelfserviceMethodsDeviceauthnConfigAndroidAllowExpiredFactoryCertificates types.Bool   `tfsdk:"selfservice_methods_deviceauthn_config_android_allow_expired_factory_certificates"`
 
 	// Auto-discovered (review naming before release)
-	FeatureFlagsEnforceIdentitySchemaGuards types.Bool `tfsdk:"feature_flags_enforce_identity_schema_guards"`
 
 	// Added from spec v1.22.81
 	PreviewEnableNativeSAMLEngine                                         types.Bool   `tfsdk:"preview_enable_native_saml_engine"`
@@ -447,6 +446,10 @@ type ProjectConfigResourceModel struct {
 
 	// Added from spec v1.22.97
 	SelfserviceMethodsPasswordConfigHaveIBeenPwnedOnLogin types.Bool `tfsdk:"selfservice_methods_password_config_haveibeenpwned_on_login"`
+
+	// Added from spec v1.22.101
+	SelfserviceMethodsCodePasswordlessVia types.String `tfsdk:"selfservice_methods_code_passwordless_via"`
+	SelfserviceMethodsCodeMFAVia          types.String `tfsdk:"selfservice_methods_code_mfa_via"`
 }
 
 // --- Nested model types for session tokenizer templates and courier HTTP ---

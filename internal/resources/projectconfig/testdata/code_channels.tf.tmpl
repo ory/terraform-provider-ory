@@ -1,0 +1,7 @@
+resource "ory_project_config" "test" {
+  selfservice_methods_code_enabled              = true
+  selfservice_methods_code_passwordless_enabled = [[ .PasswordlessEnabled ]]
+  selfservice_methods_code_passwordless_via     = "[[ .PasswordlessVia ]]"
+  selfservice_methods_code_mfa_enabled          = [[ .MFAEnabled ]]
+  selfservice_methods_code_mfa_via              = "[[ .MFAVia ]]"
+}

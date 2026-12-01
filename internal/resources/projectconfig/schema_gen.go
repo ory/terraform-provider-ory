@@ -941,10 +941,6 @@ func simpleSchemaAttributes() map[string]schema.Attribute {
 			Description: "Device authentication accepts expired CA certificates in Android factory attestation chains that lead to a pinned Google root key. Devices launched before 2021 ship factory keyboxes with expired certificates that Google still documents as trustworthy unless revoked. Revocation, signature, and leaf validity checks still apply. Defaults to false.",
 			Optional:    true,
 		},
-		"feature_flags_enforce_identity_schema_guards": schema.BoolAttribute{
-			Description: "Enforces the identity schema guards. If enabled, an identity schema that does not pass the identity schema guards is rejected. If disabled, the result is logged and the schema is used.",
-			Optional:    true,
-		},
 		"preview_enable_native_saml_engine": schema.BoolAttribute{
 			Description: "Enable the native Ory Kratos SAML engine (preview). While false or unset, native SAML providers are inert and the native endpoints respond with 404. Enabling it requires the native_saml_engine feature on the workspace plan; without the entitlement the API rejects the write with an HTTP 403 (feature_not_available).",
 			Optional:    true,
@@ -1130,6 +1126,20 @@ func simpleSchemaAttributes() map[string]schema.Attribute {
 		"selfservice_methods_password_config_haveibeenpwned_on_login": schema.BoolAttribute{
 			Description: "Whether Ory Kratos looks up the password of every login attempt in Have I Been Pwned. Off by default. The lookup runs only when `selfservice_methods_password_config_haveibeenpwned_enabled` is true, and it never makes a login fail. Ory reports breached passwords in live event streams and in login web hooks.",
 			Optional:    true,
+		},
+		"selfservice_methods_code_passwordless_via": schema.StringAttribute{
+			Description: "Which addresses receive the one-time codes for passwordless login and registration: `any`, the default, `email`, or `sms`. To set `selfservice_methods_code_passwordless_enabled` and `selfservice_methods_code_mfa_enabled` both to true, set this attribute and `selfservice_methods_code_mfa_via` to `email` and `sms`, in either order.",
+			Optional:    true,
+			Validators: []validator.String{
+				stringvalidator.OneOf("any", "email", "sms"),
+			},
+		},
+		"selfservice_methods_code_mfa_via": schema.StringAttribute{
+			Description: "Which addresses receive the one-time codes for MFA: `any`, the default, `email`, or `sms`. To set `selfservice_methods_code_passwordless_enabled` and `selfservice_methods_code_mfa_enabled` both to true, set this attribute and `selfservice_methods_code_passwordless_via` to `email` and `sms`, in either order.",
+			Optional:    true,
+			Validators: []validator.String{
+				stringvalidator.OneOf("any", "email", "sms"),
+			},
 		},
 	}
 }

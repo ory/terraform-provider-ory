@@ -229,6 +229,29 @@ Leave the attribute out and the provider writes no scope at all, so Ory applies 
 
 The Ory Console additionally turns on `selfservice_flows_registration_after_password_hook_show_verification_ui` when you enable "Require verified address for login" on a project that signs users in after registration. The provider does not infer that for you. Set the attribute yourself if you want that behavior.
 
+## Code Channels per Factor
+
+The code method can send one-time codes for passwordless login and for MFA to different addresses. Two attributes set the channel for each factor:
+
+- `selfservice_methods_code_passwordless_via` sets where codes for passwordless login and registration go.
+- `selfservice_methods_code_mfa_via` sets where codes for MFA go.
+
+Both accept `any`, the default, `email`, or `sms`. `any` allows both email and SMS addresses.
+
+To turn on `selfservice_methods_code_passwordless_enabled` and `selfservice_methods_code_mfa_enabled` together, set one factor to `email` and the other to `sms`. The API rejects any other combination with both factors on. With only one factor on, its attribute accepts every value.
+
+```hcl
+resource "ory_project_config" "main" {
+  selfservice_methods_code_enabled              = true
+  selfservice_methods_code_passwordless_enabled = true
+  selfservice_methods_code_passwordless_via     = "email"
+  selfservice_methods_code_mfa_enabled          = true
+  selfservice_methods_code_mfa_via              = "sms"
+}
+```
+
+The provider sends all four values in one request, so you can turn on both factors and set their channels in one apply. To send codes by SMS, Ory needs an SMS channel: a `courier_channels` entry with the ID `sms`. The API accepts `sms` for either attribute without checking for that channel. For details, see [Choose how each factor sends codes](https://www.ory.com/docs/network/kratos/mfa/mfa-via-sms#code-via) in the Ory documentation.
+
 ## Session Tokenizer Templates
 
 `session_tokenizer_templates` configures how Ory converts a session to a JWT for `/sessions/whoami?tokenize_as=<template>`. Each template signs its tokens with the private key in its JWKS. Anyone who can read that JWKS can mint session tokens for any identity in the project.

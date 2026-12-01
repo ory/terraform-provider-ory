@@ -168,6 +168,16 @@ resource "ory_project_config" "identifier_first" {
   selfservice_methods_code_enabled     = true
 }
 
+# Passwordless login with an email code and MFA with an SMS code. With both
+# code factors on, one must send codes by email and the other by SMS.
+resource "ory_project_config" "code_channels" {
+  selfservice_methods_code_enabled              = true
+  selfservice_methods_code_passwordless_enabled = true
+  selfservice_methods_code_passwordless_via     = "email"
+  selfservice_methods_code_mfa_enabled          = true
+  selfservice_methods_code_mfa_via              = "sms"
+}
+
 # Self-hosted UI configuration (custom login/registration pages)
 resource "ory_project_config" "self_hosted_ui" {
   selfservice_flows_login_ui_url        = "https://auth.example.com/login"
