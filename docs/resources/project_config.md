@@ -201,6 +201,16 @@ resource "ory_project_config" "identifier_first" {
   selfservice_methods_code_enabled     = true
 }
 
+# Passwordless login with an email code and MFA with an SMS code. With both
+# code factors on, one must send codes by email and the other by SMS.
+resource "ory_project_config" "code_channels" {
+  selfservice_methods_code_enabled              = true
+  selfservice_methods_code_passwordless_enabled = true
+  selfservice_methods_code_passwordless_via     = "email"
+  selfservice_methods_code_mfa_enabled          = true
+  selfservice_methods_code_mfa_via              = "sms"
+}
+
 # Self-hosted UI configuration (custom login/registration pages)
 resource "ory_project_config" "self_hosted_ui" {
   selfservice_flows_login_ui_url        = "https://auth.example.com/login"
@@ -678,6 +688,29 @@ Leave the attribute out and the provider writes no scope at all, so Ory applies 
 
 The Ory Console additionally turns on `selfservice_flows_registration_after_password_hook_show_verification_ui` when you enable "Require verified address for login" on a project that signs users in after registration. The provider does not infer that for you. Set the attribute yourself if you want that behavior.
 
+## Code Channels per Factor
+
+The code method can send one-time codes for passwordless login and for MFA to different addresses. Two attributes set the channel for each factor:
+
+- `selfservice_methods_code_passwordless_via` sets where codes for passwordless login and registration go.
+- `selfservice_methods_code_mfa_via` sets where codes for MFA go.
+
+Both accept `any`, the default, `email`, or `sms`. `any` allows both email and SMS addresses.
+
+To turn on `selfservice_methods_code_passwordless_enabled` and `selfservice_methods_code_mfa_enabled` together, set one factor to `email` and the other to `sms`. The API rejects any other combination with both factors on. With only one factor on, its attribute accepts every value.
+
+```hcl
+resource "ory_project_config" "main" {
+  selfservice_methods_code_enabled              = true
+  selfservice_methods_code_passwordless_enabled = true
+  selfservice_methods_code_passwordless_via     = "email"
+  selfservice_methods_code_mfa_enabled          = true
+  selfservice_methods_code_mfa_via              = "sms"
+}
+```
+
+The provider sends all four values in one request, so you can turn on both factors and set their channels in one apply. To send codes by SMS, Ory needs an SMS channel: a `courier_channels` entry with the ID `sms`. The API accepts `sms` for either attribute without checking for that channel. For details, see [Choose how each factor sends codes](https://www.ory.com/docs/network/kratos/mfa/mfa-via-sms#code-via) in the Ory documentation.
+
 ## Session Tokenizer Templates
 
 `session_tokenizer_templates` configures how Ory converts a session to a JWT for `/sessions/whoami?tokenize_as=<template>`. Each template signs its tokens with the private key in its JWKS. Anyone who can read that JWKS can mint session tokens for any identity in the project.
@@ -884,7 +917,6 @@ This resource covers most simple (scalar and list) project configuration propert
 - `feature_flags_cacheable_sessions` (Boolean) Enable session caching.
 - `feature_flags_cacheable_sessions_max_age` (String) Maximum age for cached sessions (e.g. '5m').
 - `feature_flags_choose_recovery_address` (Boolean) Allow users to choose which recovery address to use.
-- `feature_flags_enforce_identity_schema_guards` (Boolean) Enforces the identity schema guards. If enabled, an identity schema that does not pass the identity schema guards is rejected. If disabled, the result is logged and the schema is used.
 - `feature_flags_faster_session_extend` (Boolean) Enable faster session extension by skipping the session lookup.
 - `feature_flags_legacy_continue_with_verification_ui` (Boolean) Deprecated. Restore legacy behavior of always including show_verification_ui in continue_with.
 - `feature_flags_legacy_oidc_registration_node_group` (Boolean) Use legacy 'oidc' node group for OIDC registration when required fields are missing.
@@ -1053,8 +1085,10 @@ This resource covers most simple (scalar and list) project configuration propert
 - `selfservice_methods_code_config_missing_credential_fallback_enabled` (Boolean) Enable missing credential fallback for the code method. When enabled, allows the code method to be used as a fallback when the primary credential is missing.
 - `selfservice_methods_code_enabled` (Boolean) Enable code-based authentication.
 - `selfservice_methods_code_mfa_enabled` (Boolean) Enable the code method as a second factor for MFA. When enabled, users can use one-time codes as a second authentication factor.
+- `selfservice_methods_code_mfa_via` (String) Which addresses receive the one-time codes for MFA: `any`, the default, `email`, or `sms`. To set `selfservice_methods_code_passwordless_enabled` and `selfservice_methods_code_mfa_enabled` both to true, set this attribute and `selfservice_methods_code_passwordless_via` to `email` and `sms`, in either order.
 - `selfservice_methods_code_passwordless_enabled` (Boolean) Enable passwordless login via the code method.
 - `selfservice_methods_code_passwordless_login_fallback_enabled` (Boolean) Allow code-based login as a fallback for users registered with other methods.
+- `selfservice_methods_code_passwordless_via` (String) Which addresses receive the one-time codes for passwordless login and registration: `any`, the default, `email`, or `sms`. To set `selfservice_methods_code_passwordless_enabled` and `selfservice_methods_code_mfa_enabled` both to true, set this attribute and `selfservice_methods_code_mfa_via` to `email` and `sms`, in either order.
 - `selfservice_methods_deviceauthn_config_android_allow_expired_factory_certificates` (Boolean) Device authentication accepts expired CA certificates in Android factory attestation chains that lead to a pinned Google root key. Devices launched before 2021 ship factory keyboxes with expired certificates that Google still documents as trustworthy unless revoked. Revocation, signature, and leaf validity checks still apply. Defaults to false.
 - `selfservice_methods_deviceauthn_config_android_app_ids` (List of String) Allow-list of Android app signing-certificate digests that a device key may be bound to.
 - `selfservice_methods_deviceauthn_config_first_factor` (Boolean) Device authentication may be used as the sole first factor.

@@ -635,6 +635,8 @@ func identityStringReadEntries(state *ProjectConfigResourceModel) []StringReadEn
 		{&state.SelfserviceFlowsLoginBruteForceProtectionIPExponentialBackoffInitial, []string{"selfservice", "flows", "login", "brute_force_protection", "ip", "exponential_backoff", "initial"}, false, false, false},
 		{&state.SelfserviceFlowsLoginBruteForceProtectionIPExponentialBackoffMax, []string{"selfservice", "flows", "login", "brute_force_protection", "ip", "exponential_backoff", "max"}, false, false, false},
 		{&state.SelfserviceFlowsLoginBruteForceProtectionIPWindow, []string{"selfservice", "flows", "login", "brute_force_protection", "ip", "window"}, false, false, false},
+		{&state.SelfserviceMethodsCodePasswordlessVia, []string{"selfservice", "methods", "code", "passwordless_via"}, false, false, false},
+		{&state.SelfserviceMethodsCodeMFAVia, []string{"selfservice", "methods", "code", "mfa_via"}, false, false, false},
 	}
 }
 
@@ -686,7 +688,6 @@ func identityBoolReadEntries(state *ProjectConfigResourceModel) []BoolReadEntry 
 		{&state.SelfserviceMethodsDeviceauthnConfigIosBiometricFirstFactor, []string{"selfservice", "methods", "deviceauthn", "config", "ios_biometric_first_factor"}, false, nil},
 		{&state.FeatureFlagsWebhookResponseDirectives, []string{"feature_flags", "webhook_response_directives"}, false, nil},
 		{&state.SelfserviceMethodsDeviceauthnConfigAndroidAllowExpiredFactoryCertificates, []string{"selfservice", "methods", "deviceauthn", "config", "android_allow_expired_factory_certificates"}, false, nil},
-		{&state.FeatureFlagsEnforceIdentitySchemaGuards, []string{"feature_flags", "enforce_identity_schema_guards"}, false, nil},
 		{&state.PreviewEnableNativeSAMLEngine, []string{"preview", "enable_native_saml_engine"}, false, nil},
 		{&state.SelfserviceFlowsLoginBruteForceProtectionEnabled, []string{"selfservice", "flows", "login", "brute_force_protection", "enabled"}, false, nil},
 		{&state.SelfserviceMethodsPasswordConfigHaveIBeenPwnedOnLogin, []string{"selfservice", "methods", "password", "config", "haveibeenpwned_on_login"}, false, nil},

@@ -447,6 +447,56 @@ func TestAccProjectConfigResource_codeMFA(t *testing.T) {
 	})
 }
 
+// TestAccProjectConfigResource_codeChannelsPerFactor covers the per-factor code
+// channels from spec v1.22.101. With passwordless login and MFA both on, Ory
+// requires one factor to send codes by email and the other by SMS. The test
+// creates that setup, imports it, swaps the channels, sees Ory reject email for
+// both factors, and resets. Every apply step also proves that a refresh and a
+// new plan show no diff. Destroy leaves the config in place, so the last step
+// turns both factors off and restores the default channel, "any".
+func TestAccProjectConfigResource_codeChannelsPerFactor(t *testing.T) {
+	const name = "ory_project_config.test"
+	config := func(passwordlessEnabled, passwordlessVia, mfaEnabled, mfaVia string) string {
+		return acctest.LoadTestConfig(t, "testdata/code_channels.tf.tmpl", map[string]string{
+			"PasswordlessEnabled": passwordlessEnabled, "PasswordlessVia": passwordlessVia,
+			"MFAEnabled": mfaEnabled, "MFAVia": mfaVia,
+		})
+	}
+	apply := func(passwordlessEnabled, passwordlessVia, mfaEnabled, mfaVia string) resource.TestStep {
+		return resource.TestStep{
+			Config: config(passwordlessEnabled, passwordlessVia, mfaEnabled, mfaVia),
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr(name, "selfservice_methods_code_passwordless_enabled", passwordlessEnabled),
+				resource.TestCheckResourceAttr(name, "selfservice_methods_code_passwordless_via", passwordlessVia),
+				resource.TestCheckResourceAttr(name, "selfservice_methods_code_mfa_enabled", mfaEnabled),
+				resource.TestCheckResourceAttr(name, "selfservice_methods_code_mfa_via", mfaVia),
+			),
+		}
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.AccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			apply("true", "email", "true", "sms"),
+			{
+				ResourceName:      name,
+				ImportState:       true,
+				ImportStateVerify: true,
+				ImportStateIdFunc: selectedImportID("selfservice_methods_code_enabled,selfservice_methods_code_passwordless_enabled," +
+					"selfservice_methods_code_passwordless_via,selfservice_methods_code_mfa_enabled,selfservice_methods_code_mfa_via"),
+				ImportStateVerifyIgnore: []string{"cors_enabled", "selfservice_methods_password_config_min_password_length", "smtp_connection_uri"},
+			},
+			apply("true", "sms", "true", "email"),
+			{
+				Config:      config("true", "email", "true", "email"),
+				ExpectError: regexp.MustCompile(`value\s+must\s+be\s+\\?"sms`),
+			},
+			apply("false", "any", "false", "any"),
+		},
+	})
+}
+
 func TestAccProjectConfigResource_oidc(t *testing.T) {
 	acctest.RequireSocialProviderTests(t)
 	resource.Test(t, resource.TestCase{
@@ -1365,7 +1415,6 @@ func TestAccProjectConfigResource_featureFlags(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttrSet("ory_project_config.test", "id"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "feature_flags_cacheable_sessions", "true"),
-					resource.TestCheckResourceAttr("ory_project_config.test", "feature_flags_enforce_identity_schema_guards", "true"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "feature_flags_use_continue_with_transitions", "true"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "feature_flags_webhook_response_directives", "true"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_deviceauthn_config_android_allow_expired_factory_certificates", "true"),
@@ -1378,7 +1427,6 @@ func TestAccProjectConfigResource_featureFlags(t *testing.T) {
 				ImportStateVerifyIgnore: []string{
 					"feature_flags_cacheable_sessions",
 					"feature_flags_cacheable_sessions_max_age",
-					"feature_flags_enforce_identity_schema_guards",
 					"feature_flags_use_continue_with_transitions",
 					"feature_flags_webhook_response_directives",
 					"selfservice_methods_deviceauthn_config_android_allow_expired_factory_certificates",

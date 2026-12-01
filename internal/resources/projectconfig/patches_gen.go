@@ -180,6 +180,8 @@ func simpleStringPatchEntries(plan *ProjectConfigResourceModel) []StringPatchEnt
 		{&plan.AccountExperienceIndexRouteMode, "/services/account_experience/config/index_route/mode"},
 		{&plan.AccountExperienceIndexRouteRedirectURL, "/services/account_experience/config/index_route/redirect_url"},
 		{&plan.OAuth2ClientIDMetadataDocumentMode, "/services/oauth2/config/oauth2/client_id_metadata_document/mode"},
+		{&plan.SelfserviceMethodsCodePasswordlessVia, "/services/identity/config/selfservice/methods/code/passwordless_via"},
+		{&plan.SelfserviceMethodsCodeMFAVia, "/services/identity/config/selfservice/methods/code/mfa_via"},
 	}
 }
 
@@ -247,7 +249,6 @@ func simpleBoolPatchEntries(plan *ProjectConfigResourceModel) []BoolPatchEntry {
 		{&plan.KetoFeatureFlagsStrictMode, "/services/permission/config/feature_flags/strict_mode", nil},
 		{&plan.FeatureFlagsWebhookResponseDirectives, "/services/identity/config/feature_flags/webhook_response_directives", nil},
 		{&plan.SelfserviceMethodsDeviceauthnConfigAndroidAllowExpiredFactoryCertificates, "/services/identity/config/selfservice/methods/deviceauthn/config/android_allow_expired_factory_certificates", nil},
-		{&plan.FeatureFlagsEnforceIdentitySchemaGuards, "/services/identity/config/feature_flags/enforce_identity_schema_guards", nil},
 		{&plan.PreviewEnableNativeSAMLEngine, "/services/identity/config/preview/enable_native_saml_engine", nil},
 		{&plan.SelfserviceFlowsLoginBruteForceProtectionEnabled, "/services/identity/config/selfservice/flows/login/brute_force_protection/enabled", nil},
 		{&plan.AccountExperienceShowLastUsedMethod, "/services/account_experience/config/show_last_used_method", nil},
