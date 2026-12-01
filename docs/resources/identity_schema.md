@@ -35,6 +35,26 @@ This resource has two ID-related attributes:
 When you create a schema with `schema_id = "customer"`, Ory may internally store it with a different ID (hash).
 The `id` attribute tracks the API's internal ID, while `schema_id` tracks your chosen name.
 
+## Slugs
+
+A slug is a readable, public name for one schema version, such as `customer_v2`. Ory returns it with the schema, for example in `GET /schemas`, and the `ory_identity_schema` and `ory_identity_schemas` data sources return it as `slug`.
+
+```hcl
+resource "ory_identity_schema" "customer" {
+  schema_id = "customer"
+  slug      = "customer_v1"
+  schema    = file("${path.module}/schemas/customer.json")
+}
+```
+
+Ory enforces these rules:
+
+- A slug starts with a lowercase letter, followed by up to 63 lowercase letters, digits, or underscores.
+- Once set, a slug can't be changed or removed, and no other identity schema of the project can use it. Changing `slug` on a schema that has one fails with an error from the API. To use a new slug, change the schema content as well, which creates a new schema version, and give that version the new slug.
+- A schema without a slug can get one later. The provider adds it in place.
+
+Removing `slug` from the configuration stops managing it, and Ory keeps the slug. A slug set outside Terraform doesn't appear in the plan of a configuration without `slug`.
+
 ## Built-in Preset Schemas
 
 New Ory projects come with preset schemas. These cannot be managed by Terraform but can be referenced in `ory_identity` resources:
@@ -70,6 +90,7 @@ Identity schemas use the `ory.sh/kratos` JSON Schema extension to configure auth
 # Customer identity schema with email and name
 resource "ory_identity_schema" "customer" {
   schema_id   = "customer_v1"
+  slug        = "customer_v1" # Permanent once set. A new schema version needs a new slug.
   set_default = true
   schema = jsonencode({
     "$id"     = "https://example.com/customer.schema.json"
@@ -140,6 +161,7 @@ output "schema_id" {
 
 - `project_id` (String) Project ID. If not set, uses provider's project_id.
 - `set_default` (Boolean) Set this schema as the project's default schema.
+- `slug` (String) Readable, public name for this schema version, such as `customer_v2`. It starts with a lowercase letter, followed by up to 63 lowercase letters, digits, or underscores. Once set, the slug can't be changed or removed, and no other identity schema of the project can use it. To use another slug, change the schema content, which creates a new schema version. Removing the attribute from the configuration stops managing the slug and leaves it in place.
 
 ### Read-Only
 

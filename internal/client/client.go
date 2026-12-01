@@ -2139,6 +2139,14 @@ func (c *OryClient) HasProjectClient() bool {
 	return c.config.ProjectSlug != "" && c.config.ProjectAPIKey != ""
 }
 
+// ProjectClientServes reports whether the project API client can answer for
+// projectID. The client is bound to the provider's project, so it cannot when
+// the provider sets project_id and projectID names another project. Without a
+// provider project_id the binding is unknown, and the client is assumed to serve.
+func (c *OryClient) ProjectClientServes(projectID string) bool {
+	return c.HasProjectClient() && (c.config.ProjectID == "" || projectID == "" || projectID == c.config.ProjectID)
+}
+
 // HasConsoleClient reports whether the console API client is configured.
 func (c *OryClient) HasConsoleClient() bool {
 	return c.consoleClient != nil
@@ -2281,6 +2289,9 @@ func extractSchemasFromProjectConfig(ctx context.Context, project *ory.Project) 
 		rawURL, _ := s["url"].(string)
 
 		container := ory.IdentitySchemaContainer{Id: id}
+		if slug, _ := s["slug"].(string); slug != "" {
+			container.Slug = &slug
+		}
 
 		switch {
 		case strings.HasPrefix(rawURL, "base64://"):

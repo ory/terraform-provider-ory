@@ -21,6 +21,30 @@ func TestExtractSchemasFromProjectConfig(t *testing.T) {
 		assert.Empty(t, schemas)
 	})
 
+	t.Run("slug", func(t *testing.T) {
+		// {"type":"object","properties":{"traits":{"type":"object"}}}
+		b64 := "eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6eyJ0cmFpdHMiOnsidHlwZSI6Im9iamVjdCJ9fX0="
+		project := &ory.Project{
+			Services: ory.ProjectServices{
+				Identity: &ory.ProjectServiceIdentity{
+					Config: map[string]interface{}{
+						"identity": map[string]interface{}{
+							"schemas": []interface{}{
+								map[string]interface{}{"id": "with-slug", "url": "base64://" + b64, "slug": "customer_v1"},
+								map[string]interface{}{"id": "without-slug", "url": "base64://" + b64},
+							},
+						},
+					},
+				},
+			},
+		}
+		schemas, err := extractSchemasFromProjectConfig(context.Background(), project)
+		require.NoError(t, err)
+		require.Len(t, schemas, 2)
+		assert.Equal(t, "customer_v1", schemas[0].GetSlug())
+		assert.False(t, schemas[1].HasSlug())
+	})
+
 	t.Run("base64 schema", func(t *testing.T) {
 		// {"type":"object","properties":{"traits":{"type":"object"}}}
 		b64 := "eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6eyJ0cmFpdHMiOnsidHlwZSI6Im9iamVjdCJ9fX0="
@@ -188,6 +212,19 @@ func TestExtractSchemasFromProjectConfig_HTTPS(t *testing.T) {
 	props, ok := schemas[0].Schema["properties"].(map[string]interface{})
 	require.True(t, ok, "expected properties map in schema")
 	assert.Contains(t, props, "email")
+}
+
+func TestProjectClientServes(t *testing.T) {
+	c := &OryClient{config: OryClientConfig{ProjectID: "proj-a", ProjectSlug: "slug", ProjectAPIKey: "key"}}
+	assert.True(t, c.ProjectClientServes("proj-a"), "the provider's own project")
+	assert.True(t, c.ProjectClientServes(""), "no project requested")
+	assert.False(t, c.ProjectClientServes("proj-b"), "another project")
+
+	unbound := &OryClient{config: OryClientConfig{ProjectSlug: "slug", ProjectAPIKey: "key"}}
+	assert.True(t, unbound.ProjectClientServes("proj-b"), "no provider project_id, binding unknown")
+
+	noClient := &OryClient{config: OryClientConfig{ProjectID: "proj-a"}}
+	assert.False(t, noClient.ProjectClientServes("proj-a"), "no project credentials")
 }
 
 func TestHasProjectClient(t *testing.T) {

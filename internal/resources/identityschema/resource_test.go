@@ -5,6 +5,7 @@ package identityschema_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"testing"
 	"time"
 
@@ -259,4 +260,58 @@ func resetDefaultSchemaToPreset(t *testing.T) {
 	}
 
 	t.Log("Reset default_schema_id to preset://username")
+}
+
+// TestAccIdentitySchemaResource_slug covers the schema slug from spec v1.22.95.
+// Ory never deletes a schema and never lets a slug change or move to another
+// schema, so the test uses one fixed schema content and fixed slugs. The first
+// run on a project sets the slug, and later runs set the same slug again, which
+// Ory accepts. The test adds the slug in place, sees Ory reject a changed slug,
+// reads the slug through both data sources, and removes the attribute, which
+// stops managing the slug. Every apply step also proves that a refresh and a
+// new plan show no diff.
+func TestAccIdentitySchemaResource_slug(t *testing.T) {
+	const name = "ory_identity_schema.test"
+	schemaID := fmt.Sprintf("tf-acc-slug-%d", time.Now().UnixNano())
+	config := func(slug string, dataSources bool) string {
+		data := map[string]string{"SchemaID": schemaID, "Slug": slug}
+		if dataSources {
+			data["DataSources"] = "true"
+		}
+		return acctest.LoadTestConfig(t, "testdata/slug.tf.tmpl", data)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.AccPreCheck(t)
+			acctest.RequireSchemaTests(t)
+		},
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: config("", false),
+				Check:  resource.TestCheckNoResourceAttr(name, "slug"),
+			},
+			{
+				Config: config("tfacc_slug_v1", false),
+				Check:  resource.TestCheckResourceAttr(name, "slug", "tfacc_slug_v1"),
+			},
+			{
+				Config:      config("tfacc_slug_v2", false),
+				ExpectError: regexp.MustCompile(`Slugs\s+are\s+immutable`),
+			},
+			{
+				Config: config("tfacc_slug_v1", true),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "slug", "tfacc_slug_v1"),
+					resource.TestCheckResourceAttr("data.ory_identity_schema.test", "slug", "tfacc_slug_v1"),
+					resource.TestCheckTypeSetElemNestedAttrs("data.ory_identity_schemas.all", "schemas.*", map[string]string{"slug": "tfacc_slug_v1"}),
+				),
+			},
+			{
+				Config: config("", false),
+				Check:  resource.TestCheckNoResourceAttr(name, "slug"),
+			},
+		},
+	})
 }
