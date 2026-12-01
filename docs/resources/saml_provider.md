@@ -59,6 +59,16 @@ resource "ory_saml_provider" "custom" {
   proxy_saml_audience_override = "https://sp.example.com/saml"
 }
 
+# SAML provider with its own SP entity ID and an extra ACS URL of a proxy.
+# additional_acs_urls needs a provider on its own ACS URL route.
+resource "ory_saml_provider" "proxied" {
+  provider_id          = "proxied"
+  label                = "Proxied SSO"
+  raw_idp_metadata_xml = "base64://${base64encode(var.custom_idp_metadata)}"
+  sp_entity_id         = "urn:example:sp"
+  additional_acs_urls  = ["https://sso-proxy.example.com/saml/acs"]
+}
+
 # SAML provider that accepts IdP-initiated login from the identity provider's app launcher
 resource "ory_saml_provider" "launcher" {
   provider_id                 = "launcher"
@@ -141,6 +151,31 @@ resource "ory_saml_provider" "acme_sso" {
 - **`audience_override_base_url`** — Overrides the base URL used when computing the SAML SP audience (EntityID). Use when Ory is reached through a custom domain and you need the EntityID to match that domain instead of the default `*.projects.oryapis.com` hostname.
 - **`proxy_saml_audience_override`** — Replaces the SP audience (EntityID) entirely. Use when the IDP trust was established against a pre-existing audience that you cannot change on the IDP side.
 
+## SP Entity ID and Additional ACS URLs
+
+`sp_entity_id` is the SP entity ID of the provider, the audience that its IdP sends. Ory stores the project or organization default when it first saves the provider, so the attribute has a value after every apply. Set it to use your own value, such as a URN:
+
+```hcl
+resource "ory_saml_provider" "corporate" {
+  provider_id          = "corporate"
+  label                = "Sign in with Corporate SSO"
+  raw_idp_metadata_xml = "base64://${base64encode(file("${path.module}/corporate-idp-metadata.xml"))}"
+  sp_entity_id         = "urn:example:sp"
+  additional_acs_urls  = ["https://sso-proxy.example.com/saml/acs"]
+}
+```
+
+- Removing `sp_entity_id` from the configuration keeps the stored value. To return to the default, set the default value.
+- A new or changed `proxy_saml_audience_override` also sets `sp_entity_id`. If you set both, `sp_entity_id` wins. While `sp_entity_id` isn't configured, an update shows it as known after apply, because a change to `proxy_saml_audience_override` can change it.
+
+`additional_acs_urls` lists up to 10 further ACS URLs that the provider's SAML connection accepts as the Recipient, for example URLs of a proxy in front of Ory. They apply only to a provider on its own ACS URL route:
+
+- `polis_route_kind` shows the route of the provider's SAML connection, `own` or `shared`. Ory sets it when it creates the connection.
+- A new provider gets its own route while the project's **Per-provider SAML ACS URLs** setting is on. Changing the setting doesn't move existing providers.
+- On the shared route, the API rejects a non-empty list.
+
+Set `additional_acs_urls = []` to remove the URLs. Removing the attribute from the configuration keeps the stored list. For details, see [Shared and per-provider ACS URLs](https://www.ory.com/docs/kratos/organizations#shared-and-per-provider-acs-urls) in the Ory documentation.
+
 ## IdP-Initiated Login
 
 Set `idp_initiated_login_enabled = true` to let users start a login from the identity provider's app launcher. Ory Polis then validates the unsolicited SAML response and hands the browser to the Ory IdP-initiated login entry point, which starts a regular login flow. The setting also changes the Polis connection's default redirect URL from the SAML callback to that entry point.
@@ -184,6 +219,7 @@ The `provider_id` is the unique identifier you chose when creating the provider.
 
 ### Optional
 
+- `additional_acs_urls` (List of String) Up to 10 further ACS URLs that the provider's SAML connection accepts as the Recipient, for example URLs of a proxy in front of Ory. They apply only to a provider on its own ACS URL route, where `polis_route_kind` is `own`. Set an empty list to remove the URLs. Removing the attribute from the configuration keeps the stored list.
 - `audience_override_base_url` (String) Override the base URL used when computing the SAML SP audience (EntityID). Useful when running Ory behind a custom domain.
 - `idp_initiated_login_enabled` (Boolean) Enable IdP-initiated login for this provider. When true, users can start a login from the identity provider's app launcher, and the Polis connection's default redirect URL points at the Ory IdP-initiated login entry point instead of the SAML callback. Defaults to false.
 - `label` (String) Human-readable label for the provider, displayed on the login button (e.g., "Sign in with Corporate SSO").
@@ -191,7 +227,9 @@ The `provider_id` is the unique identifier you chose when creating the provider.
 - `organization_id` (String) Organization ID to associate this SAML provider with (for B2B SSO).
 - `project_id` (String) Project ID. If not set, uses provider's project_id.
 - `proxy_saml_audience_override` (String) Customer-controlled override of the SAML Audience (EntityID) sent to the identity provider.
+- `sp_entity_id` (String) SP entity ID of the provider, the audience that its IdP sends. Ory stores the project or organization default when it first saves the provider, and you can set your own value, such as a URN. Removing the attribute from the configuration keeps the stored value. A new or changed `proxy_saml_audience_override` also sets this value.
 
 ### Read-Only
 
 - `id` (String) Resource ID (same as provider_id).
+- `polis_route_kind` (String) ACS URL route of the provider's SAML connection: `own` for the provider's own route, `/saml/api/oauth/saml/<provider_id>`, or `shared` for the route that the project's providers share. Ory sets it when it creates the connection. A new provider gets its own route while the project's Per-provider SAML ACS URLs setting is on. Null while Ory has stored no route.

@@ -173,3 +173,18 @@ func TestReadIdPInitiatedLoginEnabled(t *testing.T) {
 	assert.Equal(t, types.BoolNull(), readIdPInitiatedLoginEnabled(withoutKey, types.BoolUnknown()))
 	assert.Equal(t, types.BoolNull(), readIdPInitiatedLoginEnabled(withoutKey, types.BoolValue(true)), "a prior true with a missing key is drift")
 }
+
+// The API prunes an empty additional_acs_urls list, so a missing key must keep
+// a configured empty list and read as null otherwise.
+func TestReadAdditionalACSURLs(t *testing.T) {
+	empty := types.ListValueMust(types.StringType, nil)
+	stored := map[string]interface{}{"additional_acs_urls": []interface{}{"https://a.example.com/acs", "https://b.example.com/acs"}}
+
+	got := readAdditionalACSURLs(stored, types.ListNull(types.StringType))
+	require.Len(t, got.Elements(), 2)
+	assert.Equal(t, types.StringValue("https://b.example.com/acs"), got.Elements()[1])
+
+	assert.True(t, readAdditionalACSURLs(map[string]interface{}{}, empty).Equal(empty), "empty list kept")
+	assert.True(t, readAdditionalACSURLs(map[string]interface{}{}, types.ListNull(types.StringType)).IsNull(), "absent reads as null")
+	assert.True(t, readAdditionalACSURLs(map[string]interface{}{}, types.ListUnknown(types.StringType)).IsNull(), "unknown resolves to null")
+}

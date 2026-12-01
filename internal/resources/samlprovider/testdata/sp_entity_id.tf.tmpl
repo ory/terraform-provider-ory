@@ -1,0 +1,11 @@
+resource "ory_saml_provider" "test" {
+  provider_id          = "test-saml-sp-entity"
+  label                = "Test SAML SP Entity ID"
+  raw_idp_metadata_xml = "[[ .MetadataXML ]]"
+[[- if .SPEntityID ]]
+  sp_entity_id         = "[[ .SPEntityID ]]"
+[[- end ]]
+[[- if .AdditionalACSURLs ]]
+  additional_acs_urls  = [[ .AdditionalACSURLs ]]
+[[- end ]]
+}
