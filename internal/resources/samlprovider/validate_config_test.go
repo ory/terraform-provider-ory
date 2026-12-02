@@ -46,6 +46,9 @@ func buildTestConfig(t *testing.T, model SAMLProviderResourceModel) resource.Val
 		"audience_override_base_url":   tfStringValue(model.AudienceOverrideBaseURL),
 		"proxy_saml_audience_override": tfStringValue(model.ProxySAMLAudienceOverride),
 		"idp_initiated_login_enabled":  tfBoolValue(model.IdPInitiatedLoginEnabled),
+		"sp_entity_id":                 tftypes.NewValue(tftypes.String, nil),
+		"additional_acs_urls":          tftypes.NewValue(tftypes.List{ElementType: tftypes.String}, nil),
+		"polis_route_kind":             tftypes.NewValue(tftypes.String, nil),
 	}
 
 	objType := tftypes.Object{
@@ -60,6 +63,9 @@ func buildTestConfig(t *testing.T, model SAMLProviderResourceModel) resource.Val
 			"audience_override_base_url":   tftypes.String,
 			"proxy_saml_audience_override": tftypes.String,
 			"idp_initiated_login_enabled":  tftypes.Bool,
+			"sp_entity_id":                 tftypes.String,
+			"additional_acs_urls":          tftypes.List{ElementType: tftypes.String},
+			"polis_route_kind":             tftypes.String,
 		},
 	}
 

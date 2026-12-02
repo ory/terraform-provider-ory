@@ -1,0 +1,14 @@
+resource "ory_project" "saml" {
+  name        = "[[ .Name ]]"
+  environment = "prod"
+}
+[[- if .AdditionalACSURLs ]]
+
+resource "ory_saml_provider" "test" {
+  project_id           = ory_project.saml.id
+  provider_id          = "test-saml-acs"
+  label                = "Test SAML ACS URLs"
+  raw_idp_metadata_xml = "[[ .MetadataXML ]]"
+  additional_acs_urls  = [[ .AdditionalACSURLs ]]
+}
+[[- end ]]

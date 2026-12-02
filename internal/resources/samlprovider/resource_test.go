@@ -11,12 +11,14 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	ory "github.com/ory/client-go"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ory/terraform-provider-ory/internal/acctest"
@@ -293,6 +295,131 @@ func TestAccSAMLProviderResource_concurrentCreate(t *testing.T) {
 					"MetadataXML": metadata,
 				}),
 				PlanOnly: true,
+			},
+		},
+	})
+}
+
+// TestAccSAMLProviderResource_spEntityID covers sp_entity_id and the computed
+// polis_route_kind. Ory fills the SP entity ID with the project default on the
+// first save, keeps a configured value when the configuration drops it, and
+// rejects additional_acs_urls on a provider on the shared ACS URL route. The
+// acceptance project does not enable per-provider ACS URLs, so its providers
+// are on the shared route. Every apply step also proves that a refresh and a
+// new plan show no diff.
+func TestAccSAMLProviderResource_spEntityID(t *testing.T) {
+	const name = "ory_saml_provider.test"
+	metadata := buildTestMetadataXML(t)
+	config := func(spEntityID, additionalACSURLs string) string {
+		return acctest.LoadTestConfig(t, "testdata/sp_entity_id.tf.tmpl", map[string]string{
+			"MetadataXML": metadata, "SPEntityID": spEntityID, "AdditionalACSURLs": additionalACSURLs,
+		})
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.AccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: config("", ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestMatchResourceAttr(name, "sp_entity_id", regexp.MustCompile(`^https://.+/self-service/methods/saml`)),
+					resource.TestCheckResourceAttr(name, "polis_route_kind", "shared"),
+					resource.TestCheckNoResourceAttr(name, "additional_acs_urls.#"),
+				),
+			},
+			{
+				Config: config("urn:tf:acc:sp-entity", ""),
+				Check:  resource.TestCheckResourceAttr(name, "sp_entity_id", "urn:tf:acc:sp-entity"),
+			},
+			{
+				ResourceName:      name,
+				ImportState:       true,
+				ImportStateId:     "test-saml-sp-entity",
+				ImportStateVerify: true,
+			},
+			{
+				Config:      config("urn:tf:acc:sp-entity", `["https://proxy.example.com/acs"]`),
+				ExpectError: regexp.MustCompile(`only\s+apply\s+to\s+a\s+provider\s+with\s+its\s+own\s+ACS\s+URL\s+route`),
+			},
+			{
+				Config: config("", ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "sp_entity_id", "urn:tf:acc:sp-entity"),
+					resource.TestCheckResourceAttr(name, "polis_route_kind", "shared"),
+				),
+			},
+		},
+	})
+}
+
+// TestAccSAMLProviderResource_additionalACSURLs covers additional_acs_urls on a
+// provider on its own ACS URL route. That needs the per-provider ACS URL
+// setting when Ory creates the provider's SAML connection, so the test enables
+// it on a fresh project instead of changing the shared acceptance project. It
+// sets two URLs, replaces them with one, sees the plan reject 11 URLs, and
+// removes them with an empty list. Every apply step also proves that a refresh and
+// a new plan show no diff.
+func TestAccSAMLProviderResource_additionalACSURLs(t *testing.T) {
+	acctest.RequireProjectTests(t)
+
+	const name = "ory_saml_provider.test"
+	metadata := buildTestMetadataXML(t)
+	projectName := fmt.Sprintf("tf-acc-saml-acs-%d", time.Now().UnixNano())
+	var projectID string
+	config := func(additionalACSURLs string) string {
+		return acctest.LoadTestConfig(t, "testdata/additional_acs_urls_fresh_project.tf.tmpl", map[string]string{
+			"Name": projectName, "MetadataXML": metadata, "AdditionalACSURLs": additionalACSURLs,
+		})
+	}
+	elevenURLs := make([]string, 11)
+	for i := range elevenURLs {
+		elevenURLs[i] = fmt.Sprintf(`"https://proxy%d.example.com/acs"`, i)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.AccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: config(""),
+				Check: func(s *terraform.State) error {
+					rs, ok := s.RootModule().Resources["ory_project.saml"]
+					if !ok || rs.Primary.ID == "" {
+						return fmt.Errorf("ory_project.saml has no id")
+					}
+					projectID = rs.Primary.ID
+					return nil
+				},
+			},
+			{
+				PreConfig: func() {
+					c, err := acctest.GetOryClient()
+					require.NoError(t, err)
+					require.NoError(t, c.PatchProjectRevision(context.Background(), projectID, []ory.JsonPatch{{
+						Op: "replace", Path: "/feature_flags/polis.per_provider_acs_url", Value: true,
+					}}))
+				},
+				Config: config(`["https://proxy.example.com/acs", "https://proxy2.example.com/saml/acs"]`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "polis_route_kind", "own"),
+					resource.TestCheckResourceAttr(name, "additional_acs_urls.#", "2"),
+					resource.TestCheckResourceAttr(name, "additional_acs_urls.1", "https://proxy2.example.com/saml/acs"),
+				),
+			},
+			{
+				Config: config(`["https://proxy.example.com/acs"]`),
+				Check:  resource.TestCheckResourceAttr(name, "additional_acs_urls.#", "1"),
+			},
+			{
+				Config:      config("[" + strings.Join(elevenURLs, ", ") + "]"),
+				ExpectError: regexp.MustCompile(`must\s+contain\s+at\s+most\s+10\s+elements`),
+			},
+			// The last step must be a valid configuration, because the
+			// post-test destroy runs with it.
+			{
+				Config: config(`[]`),
+				Check:  resource.TestCheckResourceAttr(name, "additional_acs_urls.#", "0"),
 			},
 		},
 	})

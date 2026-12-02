@@ -7,10 +7,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -60,6 +64,9 @@ type SAMLProviderResourceModel struct {
 	AudienceOverrideBaseURL   types.String `tfsdk:"audience_override_base_url"`
 	ProxySAMLAudienceOverride types.String `tfsdk:"proxy_saml_audience_override"`
 	IdPInitiatedLoginEnabled  types.Bool   `tfsdk:"idp_initiated_login_enabled"`
+	SPEntityID                types.String `tfsdk:"sp_entity_id"`
+	AdditionalACSURLs         types.List   `tfsdk:"additional_acs_urls"`
+	PolisRouteKind            types.String `tfsdk:"polis_route_kind"`
 }
 
 func (r *SAMLProviderResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -126,6 +133,32 @@ func (r *SAMLProviderResource) Schema(ctx context.Context, req resource.SchemaRe
 			"idp_initiated_login_enabled": schema.BoolAttribute{
 				Description: "Enable IdP-initiated login for this provider. When true, users can start a login from the identity provider's app launcher, and the Polis connection's default redirect URL points at the Ory IdP-initiated login entry point instead of the SAML callback. Defaults to false.",
 				Optional:    true,
+			},
+			// sp_entity_id has no UseStateForUnknown: a new or changed
+			// proxy_saml_audience_override also changes it on the server.
+			"sp_entity_id": schema.StringAttribute{
+				Description: "SP entity ID of the provider, the audience that its IdP sends. Ory stores the project or organization default when it first saves the provider, and you can set your own value, such as a URN. Removing the attribute from the configuration keeps the stored value. A new or changed `proxy_saml_audience_override` also sets this value.",
+				Optional:    true,
+				Computed:    true,
+			},
+			"additional_acs_urls": schema.ListAttribute{
+				Description: "Up to 10 further ACS URLs that the provider's SAML connection accepts as the Recipient, for example URLs of a proxy in front of Ory. They apply only to a provider on its own ACS URL route, where `polis_route_kind` is `own`. Set an empty list to remove the URLs. Removing the attribute from the configuration keeps the stored list.",
+				Optional:    true,
+				Computed:    true,
+				ElementType: types.StringType,
+				Validators: []validator.List{
+					listvalidator.SizeAtMost(10),
+				},
+				PlanModifiers: []planmodifier.List{
+					listplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"polis_route_kind": schema.StringAttribute{
+				Description: "ACS URL route of the provider's SAML connection: `own` for the provider's own route, `/saml/api/oauth/saml/<provider_id>`, or `shared` for the route that the project's providers share. Ory sets it when it creates the connection. A new provider gets its own route while the project's Per-provider SAML ACS URLs setting is on. Null while Ory has stored no route.",
+				Computed:    true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 		},
 	}
@@ -204,8 +237,79 @@ func (r *SAMLProviderResource) buildProviderConfig(plan *SAMLProviderResourceMod
 	if !plan.IdPInitiatedLoginEnabled.IsNull() && !plan.IdPInitiatedLoginEnabled.IsUnknown() {
 		config["idp_initiated_login_enabled"] = plan.IdPInitiatedLoginEnabled.ValueBool()
 	}
+	// Ory keeps the stored sp_entity_id and additional_acs_urls when the entry
+	// leaves them out, so only configured values are sent. An empty list
+	// removes the stored URLs.
+	if !plan.SPEntityID.IsNull() && !plan.SPEntityID.IsUnknown() && plan.SPEntityID.ValueString() != "" {
+		config["sp_entity_id"] = plan.SPEntityID.ValueString()
+	}
+	if !plan.AdditionalACSURLs.IsNull() && !plan.AdditionalACSURLs.IsUnknown() {
+		urls := make([]string, 0, len(plan.AdditionalACSURLs.Elements()))
+		for _, e := range plan.AdditionalACSURLs.Elements() {
+			if s, ok := e.(types.String); ok {
+				urls = append(urls, s.ValueString())
+			}
+		}
+		config["additional_acs_urls"] = urls
+	}
 
 	return config
+}
+
+// readAdditionalACSURLs maps the provider entry's additional_acs_urls to
+// state. The API prunes an empty list, so a missing key keeps a known empty
+// prior value and reads as null otherwise.
+func readAdditionalACSURLs(provider map[string]interface{}, prior types.List) types.List {
+	if raw, ok := provider["additional_acs_urls"].([]interface{}); ok && len(raw) > 0 {
+		values := make([]attr.Value, 0, len(raw))
+		for _, v := range raw {
+			if s, ok := v.(string); ok {
+				values = append(values, types.StringValue(s))
+			}
+		}
+		return types.ListValueMust(types.StringType, values)
+	}
+	if !prior.IsNull() && !prior.IsUnknown() && len(prior.Elements()) == 0 {
+		return prior
+	}
+	return types.ListNull(types.StringType)
+}
+
+// readPolisRouteKind reads the provider's ACS URL route from the normalized
+// project revision, because the identity config does not report it. A failed
+// read leaves the value null, so the next Read tries again.
+func (r *SAMLProviderResource) readPolisRouteKind(ctx context.Context, projectID, providerID string, diags *diag.Diagnostics) types.String {
+	revision, err := r.client.GetProjectNormalizedRevision(ctx, projectID)
+	if err != nil {
+		diags.AddWarning("Could Not Read polis_route_kind", err.Error())
+		return types.StringNull()
+	}
+	providers, _ := revision["kratos_selfservice_methods_saml_config_providers"].([]interface{})
+	for _, p := range providers {
+		provider, _ := p.(map[string]interface{})
+		if id, _ := provider["provider_id"].(string); id != providerID {
+			continue
+		}
+		if kind, _ := provider["polis_route_kind"].(string); kind != "" {
+			return types.StringValue(kind)
+		}
+	}
+	return types.StringNull()
+}
+
+// setComputedAttributes fills the attributes that Ory computes, from the
+// provider entry that the API returned and, for polis_route_kind, from the
+// normalized revision when the model does not hold a route yet.
+func (r *SAMLProviderResource) setComputedAttributes(ctx context.Context, projectID string, model *SAMLProviderResourceModel, provider map[string]interface{}, diags *diag.Diagnostics) {
+	if id, ok := provider["sp_entity_id"].(string); ok && id != "" {
+		model.SPEntityID = types.StringValue(id)
+	} else {
+		model.SPEntityID = types.StringNull()
+	}
+	model.AdditionalACSURLs = readAdditionalACSURLs(provider, model.AdditionalACSURLs)
+	if model.PolisRouteKind.IsNull() || model.PolisRouteKind.IsUnknown() {
+		model.PolisRouteKind = r.readPolisRouteKind(ctx, projectID, model.ProviderID.ValueString(), diags)
+	}
 }
 
 // readIdPInitiatedLoginEnabled maps the provider entry's
@@ -424,7 +528,8 @@ func (r *SAMLProviderResource) Create(ctx context.Context, req resource.CreateRe
 
 	project := result.GetProject()
 	updatedProviders := extractProvidersFromProject(&project)
-	if r.findProviderIndex(updatedProviders, plan.ProviderID.ValueString()) < 0 {
+	createdIndex := r.findProviderIndex(updatedProviders, plan.ProviderID.ValueString())
+	if createdIndex < 0 {
 		resp.Diagnostics.AddError("Error Verifying SAML Provider",
 			fmt.Sprintf("Provider %q was not found in the PatchProject response", plan.ProviderID.ValueString()))
 		return
@@ -432,6 +537,7 @@ func (r *SAMLProviderResource) Create(ctx context.Context, req resource.CreateRe
 
 	plan.ID = plan.ProviderID
 	plan.ProjectID = types.StringValue(projectID)
+	r.setComputedAttributes(ctx, projectID, &plan, updatedProviders[createdIndex], &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
@@ -541,6 +647,7 @@ func (r *SAMLProviderResource) Read(ctx context.Context, req resource.ReadReques
 
 	state.ID = types.StringValue(providerID)
 	state.ProjectID = types.StringValue(projectID)
+	r.setComputedAttributes(ctx, projectID, &state, provider, &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -582,7 +689,7 @@ func (r *SAMLProviderResource) Update(ctx context.Context, req resource.UpdateRe
 		Value: providerConfig,
 	}}
 
-	_, err = r.client.PatchProject(ctx, projectID, patches)
+	result, err := r.client.PatchProject(ctx, projectID, patches)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Updating SAML Provider", apiErrorDetail(err))
 		return
@@ -590,6 +697,15 @@ func (r *SAMLProviderResource) Update(ctx context.Context, req resource.UpdateRe
 
 	plan.ID = plan.ProviderID
 	plan.ProjectID = types.StringValue(projectID)
+	project := result.GetProject()
+	updatedProviders := extractProvidersFromProject(&project)
+	if i := r.findProviderIndex(updatedProviders, plan.ProviderID.ValueString()); i >= 0 {
+		r.setComputedAttributes(ctx, projectID, &plan, updatedProviders[i], &resp.Diagnostics)
+	} else if plan.SPEntityID.IsUnknown() {
+		// The response always holds the provider; a missing entry leaves the
+		// value for the next Read.
+		plan.SPEntityID = types.StringNull()
+	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }

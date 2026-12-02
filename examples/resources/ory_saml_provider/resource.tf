@@ -30,6 +30,16 @@ resource "ory_saml_provider" "custom" {
   proxy_saml_audience_override = "https://sp.example.com/saml"
 }
 
+# SAML provider with its own SP entity ID and an extra ACS URL of a proxy.
+# additional_acs_urls needs a provider on its own ACS URL route.
+resource "ory_saml_provider" "proxied" {
+  provider_id          = "proxied"
+  label                = "Proxied SSO"
+  raw_idp_metadata_xml = "base64://${base64encode(var.custom_idp_metadata)}"
+  sp_entity_id         = "urn:example:sp"
+  additional_acs_urls  = ["https://sso-proxy.example.com/saml/acs"]
+}
+
 # SAML provider that accepts IdP-initiated login from the identity provider's app launcher
 resource "ory_saml_provider" "launcher" {
   provider_id                 = "launcher"
