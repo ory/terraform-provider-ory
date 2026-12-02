@@ -37,6 +37,7 @@ type IdentitySchemasDataSourceModel struct {
 var schemaObjectAttrTypes = map[string]attr.Type{
 	"id":     types.StringType,
 	"schema": types.StringType,
+	"slug":   types.StringType,
 }
 
 func (d *IdentitySchemasDataSource) Metadata(ctx context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -49,14 +50,14 @@ func (d *IdentitySchemasDataSource) Schema(ctx context.Context, req datasource.S
 		Attributes: map[string]schema.Attribute{
 			"project_id": schema.StringAttribute{
 				Description: "The ID of the project to list schemas from. If not set, uses the provider's project_id. " +
-					"The Kratos API is preferred when project_slug and project_api_key are configured " +
-					"(returns canonical hash IDs with full schema content). When only a workspace key is " +
-					"available, schemas are read from the project config via the console API.",
+					"The Kratos API is preferred when project_slug and project_api_key are configured for this " +
+					"project (returns canonical hash IDs with full schema content). For another project, and when " +
+					"only a workspace key is available, schemas are read from that project's config via the console API.",
 				Optional: true,
 				Computed: true,
 			},
 			"schemas": schema.ListAttribute{
-				Description: "List of identity schemas. Each schema has an `id` and a `schema` (JSON string of the schema content).",
+				Description: "List of identity schemas. Each schema has an `id`, a `schema` (JSON string of the schema content), and a `slug`, which is null when the schema has no slug.",
 				Computed:    true,
 				ElementType: types.ObjectType{
 					AttrTypes: schemaObjectAttrTypes,
@@ -93,7 +94,9 @@ func (d *IdentitySchemasDataSource) Read(ctx context.Context, req datasource.Rea
 	// Determine which APIs are available for this lookup.
 	// Identity schemas are workspace-scoped — see identityschema (singular)
 	// data source for detailed rationale on API selection.
-	canUseKratosAPI := d.client.HasProjectClient()
+	// The project API client reads the provider's project. Slugs are stored per
+	// project, so a lookup for another project goes to the console API instead.
+	canUseKratosAPI := d.client.ProjectClientServes(projectID)
 	canUseConsoleAPI := d.client.HasConsoleClient() && projectID != ""
 	// The workspace endpoint (GET /identity-schemas) needs only a workspace API
 	// key. The Kratos API already returns every workspace-scoped schema, so we
@@ -102,6 +105,13 @@ func (d *IdentitySchemasDataSource) Read(ctx context.Context, req datasource.Rea
 	canUseWorkspaceAPI := d.client.HasConsoleClient()
 
 	if !canUseKratosAPI && !canUseConsoleAPI && !canUseWorkspaceAPI {
+		if d.client.HasProjectClient() {
+			resp.Diagnostics.AddError("Missing Credentials", fmt.Sprintf(
+				"The provider's project_slug and project_api_key belong to project %q, so they cannot read project %q. "+
+					"Set workspace_api_key on the provider to read the identity schemas of another project.",
+				d.client.ProjectID(), projectID))
+			return
+		}
 		resp.Diagnostics.AddError("Missing Credentials",
 			"Listing identity schemas requires either project credentials "+
 				"(project_slug and project_api_key) or a workspace_api_key. "+
@@ -198,9 +208,14 @@ func (d *IdentitySchemasDataSource) Read(ctx context.Context, req datasource.Rea
 			resp.Diagnostics.AddError("Error Marshaling Schema", fmt.Sprintf("Could not marshal schema %s: %s", s.GetId(), err.Error()))
 			return
 		}
+		slug := types.StringNull()
+		if v := s.GetSlug(); v != "" {
+			slug = types.StringValue(v)
+		}
 		obj, diags := types.ObjectValue(schemaObjectAttrTypes, map[string]attr.Value{
 			"id":     types.StringValue(s.GetId()),
 			"schema": types.StringValue(string(schemaJSON)),
+			"slug":   slug,
 		})
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {

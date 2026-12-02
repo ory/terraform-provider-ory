@@ -5,13 +5,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	ory "github.com/ory/client-go"
 
@@ -38,6 +41,7 @@ type IdentitySchemaResourceModel struct {
 	SchemaID   types.String `tfsdk:"schema_id"`
 	Schema     types.String `tfsdk:"schema"`
 	SetDefault types.Bool   `tfsdk:"set_default"`
+	Slug       types.String `tfsdk:"slug"`
 }
 
 func (r *IdentitySchemaResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -134,6 +138,13 @@ func (r *IdentitySchemaResource) Schema(ctx context.Context, req resource.Schema
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"slug": schema.StringAttribute{
+				Description: "Readable, public name for this schema version, such as `customer_v2`. It starts with a lowercase letter, followed by up to 63 lowercase letters, digits, or underscores. Once set, the slug can't be changed or removed, and no other identity schema of the project can use it. To use another slug, change the schema content, which creates a new schema version. Removing the attribute from the configuration stops managing the slug and leaves it in place.",
+				Optional:    true,
+				Validators: []validator.String{
+					stringvalidator.RegexMatches(slugPattern, "must start with a lowercase letter, followed by up to 63 lowercase letters, digits, or underscores"),
+				},
+			},
 			"set_default": schema.BoolAttribute{
 				Description: "Set this schema as the project's default schema.",
 				Optional:    true,
@@ -155,6 +166,20 @@ func (r *IdentitySchemaResource) Configure(ctx context.Context, req resource.Con
 		return
 	}
 	r.client = oryClient
+}
+
+// slugPattern is the format Ory accepts for an identity schema slug.
+var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// schemaEntry builds the identity.schemas entry for a schema. Ory matches the
+// entry to an existing schema by content, so the same entry also sets the slug
+// of a schema that exists already.
+func schemaEntry(schemaID, schemaURL string, slug types.String) map[string]string {
+	entry := map[string]string{"id": schemaID, "url": schemaURL}
+	if !slug.IsNull() && !slug.IsUnknown() && slug.ValueString() != "" {
+		entry["slug"] = slug.ValueString()
+	}
+	return entry
 }
 
 func (r *IdentitySchemaResource) encodeSchema(schemaJSON string) (string, error) {
@@ -305,12 +330,9 @@ func (r *IdentitySchemaResource) Create(ctx context.Context, req resource.Create
 	if existingIndex >= 0 {
 		// Replace existing
 		patches = append(patches, ory.JsonPatch{
-			Op:   "replace",
-			Path: fmt.Sprintf("/services/identity/config/identity/schemas/%d", existingIndex),
-			Value: map[string]string{
-				"id":  schemaID,
-				"url": schemaURL,
-			},
+			Op:    "replace",
+			Path:  fmt.Sprintf("/services/identity/config/identity/schemas/%d", existingIndex),
+			Value: schemaEntry(schemaID, schemaURL, plan.Slug),
 		})
 	} else {
 		// Add new schema. When the schemas array doesn't exist yet (e.g., a
@@ -319,21 +341,15 @@ func (r *IdentitySchemaResource) Create(ctx context.Context, req resource.Create
 		// new entry instead of appending.
 		if len(existingSchemas) == 0 {
 			patches = append(patches, ory.JsonPatch{
-				Op:   "add",
-				Path: "/services/identity/config/identity/schemas",
-				Value: []map[string]string{{
-					"id":  schemaID,
-					"url": schemaURL,
-				}},
+				Op:    "add",
+				Path:  "/services/identity/config/identity/schemas",
+				Value: []map[string]string{schemaEntry(schemaID, schemaURL, plan.Slug)},
 			})
 		} else {
 			patches = append(patches, ory.JsonPatch{
-				Op:   "add",
-				Path: "/services/identity/config/identity/schemas/-",
-				Value: map[string]string{
-					"id":  schemaID,
-					"url": schemaURL,
-				},
+				Op:    "add",
+				Path:  "/services/identity/config/identity/schemas/-",
+				Value: schemaEntry(schemaID, schemaURL, plan.Slug),
 			})
 		}
 	}
@@ -518,6 +534,16 @@ func (r *IdentitySchemaResource) Read(ctx context.Context, req resource.ReadRequ
 		state.ID = types.StringValue(id)
 	}
 
+	// Refresh the slug only while the configuration manages one. A slug set
+	// outside Terraform stays out of state, so it plans no change.
+	if !state.Slug.IsNull() {
+		if slug, ok := schemas[index]["slug"].(string); ok && slug != "" {
+			state.Slug = types.StringValue(slug)
+		} else {
+			state.Slug = types.StringNull()
+		}
+	}
+
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -539,6 +565,26 @@ func (r *IdentitySchemaResource) Update(ctx context.Context, req resource.Update
 	apiID := state.ID.ValueString()
 	if apiID == "" {
 		apiID = plan.SchemaID.ValueString()
+	}
+
+	// A new slug goes out with the schema entry, which Ory matches to the
+	// stored schema by content. Ory accepts a first slug and rejects a changed
+	// one. A removed slug needs no request, because Ory keeps it.
+	if !plan.Slug.IsNull() && !plan.Slug.Equal(state.Slug) {
+		schemaURL, err := r.encodeSchema(plan.Schema.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError("Invalid Schema", err.Error())
+			return
+		}
+		_, err = r.client.PatchProject(ctx, projectID, []ory.JsonPatch{{
+			Op:    "add",
+			Path:  "/services/identity/config/identity/schemas/-",
+			Value: schemaEntry(plan.SchemaID.ValueString(), schemaURL, plan.Slug),
+		}})
+		if err != nil {
+			resp.Diagnostics.AddError("Error Setting Identity Schema Slug", err.Error())
+			return
+		}
 	}
 
 	if plan.SetDefault.ValueBool() {

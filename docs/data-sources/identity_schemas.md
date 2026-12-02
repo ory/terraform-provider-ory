@@ -31,11 +31,11 @@ output "schemas" {
 
 ### Optional
 
-- `project_id` (String) The ID of the project to list schemas from. If not set, uses the provider's project_id. The Kratos API is preferred when project_slug and project_api_key are configured (returns canonical hash IDs with full schema content). When only a workspace key is available, schemas are read from the project config via the console API.
+- `project_id` (String) The ID of the project to list schemas from. If not set, uses the provider's project_id. The Kratos API is preferred when project_slug and project_api_key are configured for this project (returns canonical hash IDs with full schema content). For another project, and when only a workspace key is available, schemas are read from that project's config via the console API.
 
 ### Read-Only
 
-- `schemas` (List of Object) List of identity schemas. Each schema has an `id` and a `schema` (JSON string of the schema content). (see [below for nested schema](#nestedatt--schemas))
+- `schemas` (List of Object) List of identity schemas. Each schema has an `id`, a `schema` (JSON string of the schema content), and a `slug`, which is null when the schema has no slug. (see [below for nested schema](#nestedatt--schemas))
 
 <a id="nestedatt--schemas"></a>
 ### Nested Schema for `schemas`
@@ -44,3 +44,4 @@ Read-Only:
 
 - `id` (String)
 - `schema` (String)
+- `slug` (String)

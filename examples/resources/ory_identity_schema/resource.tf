@@ -1,6 +1,7 @@
 # Customer identity schema with email and name
 resource "ory_identity_schema" "customer" {
   schema_id   = "customer_v1"
+  slug        = "customer_v1" # Permanent once set. A new schema version needs a new slug.
   set_default = true
   schema = jsonencode({
     "$id"     = "https://example.com/customer.schema.json"
