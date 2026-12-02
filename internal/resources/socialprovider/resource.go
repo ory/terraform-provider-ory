@@ -91,6 +91,7 @@ type SocialProviderResourceModel struct {
 	FedcmConfigURL             types.String `tfsdk:"fedcm_config_url"`
 	NetIDTokenOriginHeader     types.String `tfsdk:"net_id_token_origin_header"`
 	UpdateIdentityOnLogin      types.String `tfsdk:"update_identity_on_login"`
+	UpdateTokensOnLogin        types.String `tfsdk:"update_tokens_on_login"`
 	FrontChannelLogout         types.Bool   `tfsdk:"front_channel_logout"`
 	SubjectSource              types.String `tfsdk:"subject_source"`
 	ClaimsSource               types.String `tfsdk:"claims_source"`
@@ -292,6 +293,13 @@ func (r *SocialProviderResource) Schema(ctx context.Context, req resource.Schema
 			},
 			"update_identity_on_login": schema.StringAttribute{
 				Description: "Controls whether the identity's traits and metadata are refreshed from the upstream OIDC claims on every login. \"never\" (the API default) keeps the identity as-is after the initial sign-up. \"automatic\" re-runs the Jsonnet claims mapper on each login and updates the identity accordingly. Leave unset to use the Ory default (\"never\").",
+				Optional:    true,
+				Validators: []validator.String{
+					stringvalidator.OneOf("never", "automatic"),
+				},
+			},
+			"update_tokens_on_login": schema.StringAttribute{
+				Description: "Controls whether Ory stores the upstream OAuth2 tokens of every login. \"never\" (the API default) keeps the tokens stored when the identity linked the provider. \"automatic\" stores the access token, the ID token, and the access token expiry of every login in the identity's OIDC credential, next to the unchanged initial tokens. Leave unset to use the Ory default (\"never\").",
 				Optional:    true,
 				Validators: []validator.String{
 					stringvalidator.OneOf("never", "automatic"),
@@ -581,6 +589,12 @@ func (r *SocialProviderResource) buildProviderConfig(ctx context.Context, plan *
 	// default ("never"), which Read collapses to null.
 	if !plan.UpdateIdentityOnLogin.IsNull() && !plan.UpdateIdentityOnLogin.IsUnknown() {
 		config["update_identity_on_login"] = plan.UpdateIdentityOnLogin.ValueString()
+	}
+
+	// update_tokens_on_login follows the same rule: only send when set, so the
+	// full-object replace clears it and the API falls back to "never".
+	if !plan.UpdateTokensOnLogin.IsNull() && !plan.UpdateTokensOnLogin.IsUnknown() {
+		config["update_tokens_on_login"] = plan.UpdateTokensOnLogin.ValueString()
 	}
 
 	// front_channel_logout — only send when set. The API stores true and false
@@ -1098,6 +1112,14 @@ func (r *SocialProviderResource) Read(ctx context.Context, req resource.ReadRequ
 		state.UpdateIdentityOnLogin = types.StringValue(uiol)
 	} else {
 		state.UpdateIdentityOnLogin = types.StringNull()
+	}
+
+	// update_tokens_on_login round-trips the same way: an explicit "never" comes
+	// back as "never", and the API omits the key only when it was never set.
+	if utol, ok := provider["update_tokens_on_login"].(string); ok && utol != "" {
+		state.UpdateTokensOnLogin = types.StringValue(utol)
+	} else {
+		state.UpdateTokensOnLogin = types.StringNull()
 	}
 
 	// Read front_channel_logout from the API (returned on read for both true and

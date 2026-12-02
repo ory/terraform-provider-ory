@@ -307,6 +307,29 @@ resource "ory_social_provider" "google" {
 
 Leave the attribute unset to use the Ory default (`never`). The API accepts only the values `never` and `automatic`.
 
+## Update Tokens on Login
+
+The `update_tokens_on_login` attribute controls whether Ory stores the upstream OAuth2 tokens of every login:
+
+| Value | Description |
+|-------|-------------|
+| `never` (default) | Ory keeps the tokens it stored when the identity linked the provider. |
+| `automatic` | Ory stores the access token, the ID token, and the access token expiry of every login in the identity's OIDC credential. The initial tokens stay unchanged. |
+
+```hcl
+resource "ory_social_provider" "google" {
+  provider_id   = "google"
+  provider_type = "google"
+  client_id     = var.google_client_id
+  client_secret = var.google_client_secret
+  scope         = ["email", "profile"]
+
+  update_tokens_on_login = "automatic"
+}
+```
+
+Leave the attribute unset to use the Ory default (`never`). The API accepts only the values `never` and `automatic`. Removing the attribute from the configuration sets the provider back to `never`. To read the stored tokens, see [Get the tokens of the latest sign-in](https://www.ory.com/docs/kratos/social-signin/get-tokens#get-the-tokens-of-the-latest-sign-in) in the Ory documentation.
+
 ## Front-Channel Logout
 
 Set `front_channel_logout = true` to enable OpenID Connect Front-Channel Logout for a provider. A login then issues a companion cookie that lets the provider end the resulting Ory session from its own sign-out page.

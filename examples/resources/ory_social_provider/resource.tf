@@ -85,6 +85,10 @@ resource "ory_social_provider" "google_sync_on_login" {
   # "automatic" re-runs the claims mapper on each login and updates the identity.
   # Omit or set "never" (the default) to keep the identity unchanged after sign-up.
   update_identity_on_login = "automatic"
+
+  # "automatic" stores the upstream access and ID tokens of every login.
+  # Omit or set "never" (the default) to keep the tokens from account linking.
+  update_tokens_on_login = "automatic"
 }
 
 # Generic OIDC provider with OpenID Connect Front-Channel Logout

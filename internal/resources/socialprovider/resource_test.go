@@ -787,6 +787,51 @@ func TestAccSocialProviderResource_updateIdentityOnLogin(t *testing.T) {
 	})
 }
 
+// TestAccSocialProviderResource_updateTokensOnLogin drives update_tokens_on_login
+// through create ("automatic"), import, the explicit default ("never"), and
+// removal. The API accepts only "never" and "automatic", returns an explicit
+// "never" on read, and omits the key when it was not set, which the provider
+// reads as null. Every apply step also proves that a refresh and a new plan
+// show no diff.
+func TestAccSocialProviderResource_updateTokensOnLogin(t *testing.T) {
+	const name = "ory_social_provider.test"
+	config := func(value string) string {
+		return acctest.LoadTestConfig(t, "testdata/with_update_tokens_on_login.tf.tmpl", map[string]string{"UpdateTokensOnLogin": value})
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.AccPreCheck(t)
+			acctest.RequireSocialProviderTests(t)
+		},
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: config("automatic"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "provider_id", "test-google-utol"),
+					resource.TestCheckResourceAttr(name, "update_tokens_on_login", "automatic"),
+				),
+			},
+			{
+				ResourceName:            name,
+				ImportState:             true,
+				ImportStateId:           "test-google-utol",
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"client_secret"},
+			},
+			{
+				Config: config("never"),
+				Check:  resource.TestCheckResourceAttr(name, "update_tokens_on_login", "never"),
+			},
+			{
+				Config: config(""),
+				Check:  resource.TestCheckNoResourceAttr(name, "update_tokens_on_login"),
+			},
+		},
+	})
+}
+
 // TestAccSocialProviderResource_frontChannelLogout drives front_channel_logout
 // through create, update, removal, and import. The API stores true and false
 // alike and returns the key on read, so both values must round-trip and an

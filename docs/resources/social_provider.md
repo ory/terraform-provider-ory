@@ -198,6 +198,10 @@ resource "ory_social_provider" "google_sync_on_login" {
   # "automatic" re-runs the claims mapper on each login and updates the identity.
   # Omit or set "never" (the default) to keep the identity unchanged after sign-up.
   update_identity_on_login = "automatic"
+
+  # "automatic" stores the upstream access and ID tokens of every login.
+  # Omit or set "never" (the default) to keep the tokens from account linking.
+  update_tokens_on_login = "automatic"
 }
 
 # Generic OIDC provider with OpenID Connect Front-Channel Logout
@@ -626,6 +630,29 @@ resource "ory_social_provider" "google" {
 
 Leave the attribute unset to use the Ory default (`never`). The API accepts only the values `never` and `automatic`.
 
+## Update Tokens on Login
+
+The `update_tokens_on_login` attribute controls whether Ory stores the upstream OAuth2 tokens of every login:
+
+| Value | Description |
+|-------|-------------|
+| `never` (default) | Ory keeps the tokens it stored when the identity linked the provider. |
+| `automatic` | Ory stores the access token, the ID token, and the access token expiry of every login in the identity's OIDC credential. The initial tokens stay unchanged. |
+
+```hcl
+resource "ory_social_provider" "google" {
+  provider_id   = "google"
+  provider_type = "google"
+  client_id     = var.google_client_id
+  client_secret = var.google_client_secret
+  scope         = ["email", "profile"]
+
+  update_tokens_on_login = "automatic"
+}
+```
+
+Leave the attribute unset to use the Ory default (`never`). The API accepts only the values `never` and `automatic`. Removing the attribute from the configuration sets the provider back to `never`. To read the stored tokens, see [Get the tokens of the latest sign-in](https://www.ory.com/docs/kratos/social-signin/get-tokens#get-the-tokens-of-the-latest-sign-in) in the Ory documentation.
+
 ## Front-Channel Logout
 
 Set `front_channel_logout = true` to enable OpenID Connect Front-Channel Logout for a provider. A login then issues a companion cookie that lets the provider end the resulting Ory session from its own sign-out page.
@@ -783,6 +810,7 @@ The `provider_id` is the unique identifier you chose when creating the provider.
 - `tenant` (String) Tenant ID (for Microsoft/Azure providers).
 - `token_url` (String) Custom token URL (for non-standard providers).
 - `update_identity_on_login` (String) Controls whether the identity's traits and metadata are refreshed from the upstream OIDC claims on every login. "never" (the API default) keeps the identity as-is after the initial sign-up. "automatic" re-runs the Jsonnet claims mapper on each login and updates the identity accordingly. Leave unset to use the Ory default ("never").
+- `update_tokens_on_login` (String) Controls whether Ory stores the upstream OAuth2 tokens of every login. "never" (the API default) keeps the tokens stored when the identity linked the provider. "automatic" stores the access token, the ID token, and the access token expiry of every login in the identity's OIDC credential, next to the unchanged initial tokens. Leave unset to use the Ory default ("never").
 
 ### Read-Only
 
