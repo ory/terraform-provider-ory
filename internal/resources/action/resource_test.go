@@ -633,10 +633,10 @@ func noAuthMethodImportStateIDFunc(includeMethod bool) resource.ImportStateIdFun
 // failure hooks in the background, so the hook keeps response_parse and
 // can_interrupt at false.
 func TestAccActionResource_loginFailure(t *testing.T) {
-	projectID := os.Getenv("ORY_PROJECT_ID")
-	if projectID == "" {
-		t.Skip("ORY_PROJECT_ID must be set to exercise the in-place update step")
-	}
+	// AccPreCheck initializes the test project, creating one when the
+	// environment names none, so the project ID is known for the config.
+	acctest.AccPreCheck(t)
+	projectID := acctest.GetTestProjectID(t)
 
 	webhookURL := testutil.ExampleWebhookURL + "/login-failure"
 	hookPath := "/services/identity/config/selfservice/flows/login/failure/hooks"
@@ -704,10 +704,10 @@ func TestAccActionResource_loginFailure(t *testing.T) {
 // background hook (response_ignore = true). project_id is set explicitly so the
 // update step is an in-place Update rather than a replace.
 func TestAccActionResource_loginSubmit(t *testing.T) {
-	projectID := os.Getenv("ORY_PROJECT_ID")
-	if projectID == "" {
-		t.Skip("ORY_PROJECT_ID must be set to exercise the in-place update step")
-	}
+	// AccPreCheck initializes the test project, creating one when the
+	// environment names none, so the project ID is known for the config.
+	acctest.AccPreCheck(t)
+	projectID := acctest.GetTestProjectID(t)
 
 	webhookURL := testutil.ExampleWebhookURL + "/login-submit"
 	hookPath := "/services/identity/config/selfservice/flows/login/submit/hooks"

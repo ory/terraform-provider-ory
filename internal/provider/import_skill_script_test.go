@@ -165,6 +165,16 @@ func TestImportSkillActionsJQToleratesUnexpectedShapes(t *testing.T) {
 			want:   `[]`,
 		},
 		{
+			// Submit and failure hooks exist only on login, and ory_action
+			// rejects them on any other flow, so the inventory skips them there.
+			name: "submit and failure hooks on registration are skipped",
+			config: flowsConfig(obj{"registration": obj{
+				"submit":  obj{"hooks": []any{webHook()}},
+				"failure": obj{"hooks": []any{webHook()}},
+			}}),
+			want: `[]`,
+		},
+		{
 			name:   "flows missing entirely",
 			config: obj{},
 			want:   `[]`,

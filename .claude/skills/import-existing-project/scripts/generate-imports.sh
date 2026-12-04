@@ -453,8 +453,8 @@ ACTIONS_JQ='
       | (if (.value | type) == "object" then .value else {} end) as $cfg
       | (
           (if ($cfg.before | type) == "object" then ($cfg.before.hooks | hooks_of($flow; "before"; "")) else [] end)
-          + (if ($cfg.submit | type) == "object" then ($cfg.submit.hooks | hooks_of($flow; "submit"; "")) else [] end)
-          + (if ($cfg.failure | type) == "object" then ($cfg.failure.hooks | hooks_of($flow; "failure"; "")) else [] end)
+          + (if $flow == "login" and ($cfg.submit | type) == "object" then ($cfg.submit.hooks | hooks_of($flow; "submit"; "")) else [] end)
+          + (if $flow == "login" and ($cfg.failure | type) == "object" then ($cfg.failure.hooks | hooks_of($flow; "failure"; "")) else [] end)
           + (
             (if ($cfg.after | type) == "object" then $cfg.after else {} end)
             | to_entries
