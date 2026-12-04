@@ -696,6 +696,78 @@ func TestAccActionResource_loginFailure(t *testing.T) {
 	})
 }
 
+// TestAccActionResource_loginSubmit exercises create, read, update, import, and
+// delete of a login submit hook (timing = "submit"). Ory stores these in the
+// flat selfservice.flows.login.submit.hooks array with no auth-method level,
+// and leaves the submit key out of the config until it holds a hook. The hook
+// starts as a blocking hook (can_interrupt = true) and changes in place to a
+// background hook (response_ignore = true). project_id is set explicitly so the
+// update step is an in-place Update rather than a replace.
+func TestAccActionResource_loginSubmit(t *testing.T) {
+	projectID := os.Getenv("ORY_PROJECT_ID")
+	if projectID == "" {
+		t.Skip("ORY_PROJECT_ID must be set to exercise the in-place update step")
+	}
+
+	webhookURL := testutil.ExampleWebhookURL + "/login-submit"
+	hookPath := "/services/identity/config/selfservice/flows/login/submit/hooks"
+	configData := map[string]string{
+		"ProjectID":  projectID,
+		"WebhookURL": testutil.ExampleWebhookURL,
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.AccPreCheck(t)
+			cleanupDanglingWebhook(t, hookPath, webhookURL)
+		},
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		CheckDestroy:             checkWebhookDestroyed(t, hookPath, webhookURL, nil),
+		Steps: []resource.TestStep{
+			// Create and Read a hook that can block the submission.
+			{
+				Config: acctest.LoadTestConfig(t, "testdata/login_submit.tf.tmpl", configData),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrSet("ory_action.test", "id"),
+					resource.TestCheckResourceAttr("ory_action.test", "flow", "login"),
+					resource.TestCheckResourceAttr("ory_action.test", "timing", "submit"),
+					resource.TestCheckResourceAttr("ory_action.test", "method", "POST"),
+					resource.TestCheckResourceAttr("ory_action.test", "url", webhookURL),
+					resource.TestCheckResourceAttr("ory_action.test", "response_ignore", "false"),
+					resource.TestCheckResourceAttr("ory_action.test", "response_parse", "false"),
+					resource.TestCheckResourceAttr("ory_action.test", "can_interrupt", "true"),
+					// Pin the storage location: the hook must land in the flat
+					// submit array, not under an auth method.
+					allParallelHooksExist(hookPath, []string{webhookURL}),
+				),
+			},
+			// Update: the url is unchanged, so the hook is patched in place at
+			// its existing index in the submit array.
+			{
+				Config: acctest.LoadTestConfig(t, "testdata/login_submit_updated.tf.tmpl", configData),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("ory_action.test", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("ory_action.test", "method", "PUT"),
+					resource.TestCheckResourceAttr("ory_action.test", "response_ignore", "true"),
+					resource.TestCheckResourceAttr("ory_action.test", "can_interrupt", "false"),
+					allParallelHooksExist(hookPath, []string{webhookURL}),
+				),
+			},
+			// Import using the documented format: project_id:login:submit:method:url
+			{
+				ResourceName:      "ory_action.test",
+				ImportState:       true,
+				ImportStateIdFunc: noAuthMethodImportStateIDFunc(true),
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
 // TestAccActionResource_verificationFlow is the regression test for issue #241:
 // the verification flow's "after" hooks are stored in a flat array at
 // .../verification/after/hooks (no auth_method level). Before the fix, the

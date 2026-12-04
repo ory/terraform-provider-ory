@@ -50,6 +50,25 @@ resource "ory_action" "after_login_saml" {
   method      = "POST"
 }
 
+# Login submit webhook: runs on every login submission, before Ory checks the
+# credentials. With can_interrupt = true, the endpoint can block the attempt by
+# answering 400 or 403 with a messages body. Submit hooks exist only on the
+# login flow and run for every authentication method.
+resource "ory_action" "login_risk_check" {
+  flow          = "login"
+  timing        = "submit"
+  url           = "https://api.example.com/webhooks/login-risk"
+  method        = "POST"
+  can_interrupt = true
+  body          = <<-JSONNET
+    function(ctx) {
+      method: ctx.submission.method,
+      step: ctx.submission.step,
+      identifier: std.get(ctx.submission, "identifier", null)
+    }
+  JSONNET
+}
+
 # Login failure webhook: runs in the background each time Ory rejects a login
 # attempt, for example a wrong password. Failure hooks exist only on the login
 # flow, run for every authentication method, and cannot parse the response or
@@ -177,7 +196,7 @@ The `auth_method` attribute specifies which authentication method triggers the w
 | `lookup_secret` | Recovery/backup codes |
 | `saml` | SAML single sign-on (SSO) |
 
-~> **Note:** `auth_method` only applies to `timing = "after"` webhooks on the `login`, `registration`, and `settings` flows. The `recovery` and `verification` flows are **not** scoped by authentication method — their after-hooks always run — so `auth_method` is ignored for them and should be omitted. For `timing = "before"` hooks, the webhook runs before any authentication method is invoked. `timing = "failure"` hooks run for every authentication method, so `auth_method` is ignored for them too.
+~> **Note:** `auth_method` only applies to `timing = "after"` webhooks on the `login`, `registration`, and `settings` flows. The `recovery` and `verification` flows are **not** scoped by authentication method — their after-hooks always run — so `auth_method` is ignored for them and should be omitted. For `timing = "before"` hooks, the webhook runs before any authentication method is invoked. `timing = "submit"` and `timing = "failure"` hooks run for every authentication method, so `auth_method` is ignored for them too.
 
 ### Method Availability by Flow
 
@@ -209,6 +228,85 @@ resource "ory_action" "profile_updated" {
   method      = "POST"
 }
 ```
+
+## Login Submit Hooks
+
+Set `timing = "submit"` to call a webhook on every login submission. Ory calls
+the webhook before it looks up the identifier, checks a credential, sends a
+code, or redirects the user to an identity provider. This is the "Submit-Hook
+(On submission)" execution timing in the Ory Console. Ory stores these hooks at
+`selfservice.flows.login.submit.hooks`. Use them to ask a fraud detection
+service about each login attempt, including the identifier step of
+identifier-first login.
+
+```hcl
+resource "ory_action" "login_risk_check" {
+  flow          = "login"
+  timing        = "submit"
+  url           = "https://api.example.com/webhooks/login-risk"
+  method        = "POST"
+  can_interrupt = true
+  body          = <<-JSONNET
+    function(ctx) {
+      method: ctx.submission.method,
+      step: ctx.submission.step,
+      identifier: std.get(ctx.submission, "identifier", null),
+      risk_token: std.get(std.get(ctx.flow, "transient_payload", {}), "risk_token", null)
+    }
+  JSONNET
+}
+```
+
+The Jsonnet body gets `ctx.submission`, together with the request's
+`transient_payload` in `ctx.flow.transient_payload`. It has no `ctx.identity`
+and no `ctx.session`. `ctx.submission` has these fields:
+
+- `method`: the authentication method of the submission, for example
+  `password`, `code`, `identifier_first`, `oidc`, or `saml`.
+- `step`: the next action of Ory. `identifier` looks up the identifier,
+  `verify` checks a credential, `redirect` sends the user to the identity
+  provider, and `provider_verified` signs in a user whom the identity provider
+  already authenticated.
+- `identifier`: the identifier as the user submitted it. Ory leaves it out
+  unless the method has one.
+- `provider`: the social sign-in or SAML provider that the user chose. Ory
+  leaves it out for other methods.
+- `password_breaches_min`: a lower bound of the number of known data breaches
+  that contain the submitted password, or `null` when there is no result.
+
+Ory runs submit hooks once per request. An identifier-first password login runs
+them twice: once for the identifier and once for the password. To skip a step
+or a method, cancel the webhook in the Jsonnet body with `error "cancel"`. A
+canceled webhook sends no request, and the submission continues.
+
+The response settings control whether the webhook can block the submission:
+
+| Settings | Behavior |
+|----------|----------|
+| `can_interrupt = true` | Ory waits for the endpoint. A `400` or `403` response with a `messages` body blocks the submission and shows the messages on the flow. An error response without valid `messages`, a `429` or `5xx` response, a timeout, or an unreachable endpoint fails the submission with a generic error. |
+| `response_ignore = true` | Ory calls the endpoint in the background, so the webhook cannot block the submission. |
+| Both `false`, the default | Ory waits for the endpoint. An error response, a timeout, or an unreachable endpoint fails the submission with a generic error. The endpoint cannot show its own messages. |
+
+Submit hooks have these constraints:
+
+- They exist only on the `login` flow. Ory accepts a submit hook written to
+  another flow with HTTP 200 but discards it, so the provider rejects any other
+  `flow` during `terraform plan`.
+- They run for every authentication method, so `auth_method` is ignored.
+- Ory has no identity to update at the submit step, so `response_parse` must
+  stay `false`. The Ory API rejects `true` with HTTP 400, and the provider
+  reports the error during `terraform plan`.
+- `can_interrupt` and `response_ignore` cannot both be `true`, because a
+  webhook that runs in the background cannot block. The Ory API rejects the
+  combination with HTTP 400, and the provider reports the error during
+  `terraform plan`.
+- A webhook that Ory waits for adds its response time to every login
+  submission, including attempts with a wrong password. Plan the endpoint's
+  capacity for all login attempts, not only for successful logins.
+
+See [Login `submit` trigger](https://www.ory.com/docs/kratos/hooks/configure-hooks#login-submit-trigger)
+in the Ory documentation for the response format and the full list of methods
+and steps.
 
 ## Login Failure Hooks
 
@@ -353,6 +451,11 @@ terraform import ory_action.example "project_id:flow:after:auth_method:method:ur
 terraform import ory_action.example "project_id:flow:before:method:url"
 ```
 
+**For "submit" timing (login submit hooks):**
+```shell
+terraform import ory_action.example "project_id:login:submit:method:url"
+```
+
 **For "failure" timing (login failure hooks):**
 ```shell
 terraform import ory_action.example "project_id:login:failure:method:url"
@@ -373,6 +476,10 @@ terraform import ory_action.social_login \
 terraform import ory_action.validate \
   "550e8400-e29b-41d4-a716-446655440000:login:before:POST:https://api.example.com/webhooks/validate"
 
+# Import a POST login submit webhook
+terraform import ory_action.login_risk_check \
+  "550e8400-e29b-41d4-a716-446655440000:login:submit:POST:https://api.example.com/webhooks/login-risk"
+
 # Import a POST login failure webhook
 terraform import ory_action.failed_login \
   "550e8400-e29b-41d4-a716-446655440000:login:failure:POST:https://api.example.com/webhooks/failed-login"
@@ -382,7 +489,7 @@ terraform import ory_action.failed_login \
 
 1. **project_id**: Settings → General → Project ID
 2. **flow**: The flow type (login, registration, recovery, settings, verification)
-3. **timing**: "before", "after", or "failure". These match the Console's Pre-Hook, Post-Hook, and Failure-Hook execution timings.
+3. **timing**: "before", "submit", "after", or "failure". These match the Console's Pre-Hook, Submit-Hook, Post-Hook, and Failure-Hook execution timings.
 4. **auth_method**: for `login`/`registration`/`settings` "after" hooks, one of password, oidc, code, profile, webauthn, passkey, totp, lookup_secret, saml (see the availability table above — `profile` is settings-only). For `recovery`/`verification` "after" hooks the value is ignored, but the import ID format still requires this segment — use `password` to match the provider default and avoid a post-import diff (keep `auth_method` omitted from the resource configuration itself).
 5. **method**: The HTTP method (POST, GET, PUT, PATCH, DELETE)
 6. **url**: The exact webhook URL - must match exactly including protocol and trailing slashes
@@ -395,7 +502,7 @@ Common issues:
 - **URL mismatch**: URLs must match exactly, including `https://` and any trailing `/`
 - **Wrong method**: Check the HTTP method configured for the webhook (POST, PATCH, etc.)
 - **Wrong auth_method**: Check which authentication method the webhook is configured for
-- **Wrong timing**: Check if the webhook is a pre-hook (before), post-hook (after), or login failure hook (failure)
+- **Wrong timing**: Check if the webhook is a pre-hook (before), login submit hook (submit), post-hook (after), or login failure hook (failure)
 
 <!-- schema generated by tfplugindocs -->
 ## Schema
@@ -403,7 +510,7 @@ Common issues:
 ### Required
 
 - `flow` (String) Identity flow to hook into (login, registration, recovery, settings, verification).
-- `timing` (String) When to trigger the webhook. `before` runs before the flow starts (pre-hook). `after` runs after the user submits the flow (post-hook). `failure` runs in the background each time Ory rejects a login attempt, for example a wrong password or a rejected social sign-in. `failure` is only available on the `login` flow, and the webhook cannot parse the response or interrupt the flow.
+- `timing` (String) When to trigger the webhook. `before` runs before the flow starts (pre-hook). `submit` runs on every login submission, before Ory looks up the identifier, checks a credential, sends a code, or redirects to an identity provider. With `can_interrupt = true`, a `submit` webhook can block the submission. `after` runs after the user submits the flow (post-hook). `failure` runs in the background each time Ory rejects a login attempt, for example a wrong password or a rejected social sign-in. `submit` and `failure` are only available on the `login` flow. A `submit` webhook cannot parse the response, and a `failure` webhook can neither parse the response nor interrupt the flow.
 - `url` (String) Webhook URL to call.
 
 ### Optional
