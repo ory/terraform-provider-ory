@@ -22,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-log/tflog"
 	ory "github.com/ory/client-go"
 
 	"github.com/ory/terraform-provider-ory/internal/client"
@@ -40,7 +41,19 @@ const (
 	// projectStateDeleted is the state Ory reports for a project that has been
 	// deleted; its config no longer holds any hooks.
 	projectStateDeleted = "deleted"
+	// privateStateImported is the private state key that ImportState sets. The
+	// Read that follows an import uses it to read attributes that state does
+	// not hold yet.
+	privateStateImported = "imported"
 )
+
+// fetchStoredBody downloads a body that the API reports as an object storage
+// URL. It is a package-level variable so unit tests can replace it.
+// client.FetchSafeHTTPS rejects non-HTTPS URLs and private hosts, limits
+// redirects, and caps the response at 1 MiB.
+var fetchStoredBody = func(ctx context.Context, rawURL string) ([]byte, error) {
+	return client.FetchSafeHTTPS(ctx, "action body", rawURL)
+}
 
 var (
 	_ resource.Resource                   = &ActionResource{}
@@ -231,6 +244,8 @@ Actions use a composite ID format: ` + "`project_id:flow:timing:auth_method:meth
 terraform import ory_action.welcome_email "550e8400-e29b-41d4-a716-446655440000:registration:after:password:POST:https://api.example.com/webhooks/welcome"
 terraform import ory_action.failed_login "550e8400-e29b-41d4-a716-446655440000:login:failure:POST:https://api.example.com/webhooks/failed-login"
 ` + "```" + `
+
+An import also reads the Jsonnet ` + "`body`" + ` of the webhook. It does not read ` + "`webhook_auth_basic_auth_password`" + ` or ` + "`webhook_auth_api_key_value`" + `, so set the secret in the configuration.
 
 ### Finding Import Values from Ory Console
 
@@ -944,6 +959,71 @@ func (r *ActionResource) Create(ctx context.Context, req resource.CreateRequest,
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
+// readBody maps the body the API reports for a hook to the state value.
+//
+// The API stores a Jsonnet body in object storage and reports an https URL
+// whose filename is the SHA-512 of the body. readBody keeps prior while that
+// hash matches the body in prior, so a refresh downloads nothing. It downloads
+// the body when the hash differs, because the body changed outside Terraform,
+// and when importing is true, because state holds no body yet. When the
+// download fails, or the content does not match the hash, readBody returns the
+// URL, so the plan still shows that the body differs.
+//
+// A null prior outside an import means that the configuration does not set
+// body. readBody then keeps null and does not read the body. Before issue #483
+// the provider ignored the URL that the API reports for every body, and the
+// Ory Console sets a body on every hook it creates. Reading the body here would
+// make the next plan remove the body of every such hook whose configuration
+// leaves body unset.
+func readBody(ctx context.Context, apiBody string, prior types.String, importing bool) types.String {
+	switch {
+	case prior.IsNull() && !importing:
+		return prior
+	case apiBody == prior.ValueString():
+		return prior
+	case apiBody == "":
+		// The hook has no body, so the body was removed outside Terraform.
+		return types.StringNull()
+	}
+	if decoded, ok := decodeBase64Body(apiBody); ok {
+		return types.StringValue(string(decoded))
+	}
+	if _, ok := helpers.HashFromURL(apiBody); !ok {
+		return types.StringValue(apiBody)
+	}
+	payload, ok := decodeBase64Body(prior.ValueString())
+	if !ok {
+		payload = []byte(prior.ValueString())
+	}
+	if helpers.URLHashMatchesContent(apiBody, payload) {
+		return prior
+	}
+	content, err := fetchStoredBody(ctx, apiBody)
+	if err == nil && !helpers.URLHashMatchesContent(apiBody, content) {
+		err = errors.New("the downloaded body does not match the hash in the URL")
+	}
+	if err != nil {
+		tflog.Warn(ctx, "Keeping the body URL in state: downloading the stored body failed",
+			map[string]interface{}{"url": apiBody, "error": err.Error()})
+		return types.StringValue(apiBody)
+	}
+	return types.StringValue(string(content))
+}
+
+// decodeBase64Body decodes a base64:// body value. It reports false for any
+// other value. The Ory API accepts padded and unpadded base64.
+func decodeBase64Body(value string) ([]byte, bool) {
+	encoded, ok := strings.CutPrefix(value, "base64://")
+	if !ok {
+		return nil, false
+	}
+	if decoded, err := base64.StdEncoding.DecodeString(encoded); err == nil {
+		return decoded, true
+	}
+	decoded, err := base64.RawStdEncoding.DecodeString(encoded)
+	return decoded, err == nil
+}
+
 func (r *ActionResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var state ActionResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
@@ -1029,28 +1109,14 @@ func (r *ActionResource) Read(ctx context.Context, req resource.ReadRequest, res
 		state.HTTPMethod = types.StringValue(defaultHTTPMethod)
 	}
 
-	// Read body - decode from base64 if needed
-	// Note: The API may return a URL reference to stored jsonnet instead of the actual content.
-	// In that case, we preserve the user's configured value to avoid drift.
-	if body, ok := config["body"].(string); ok && body != "" {
-		if strings.HasPrefix(body, "base64://") {
-			// User-provided content stored as base64 - decode it
-			decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(body, "base64://"))
-			if err == nil {
-				state.Body = types.StringValue(string(decoded))
-			} else {
-				// Decoding failed, keep as-is
-				state.Body = types.StringValue(body)
-			}
-		} else if strings.HasPrefix(body, "http://") || strings.HasPrefix(body, "https://") {
-			// API returned a URL reference to stored jsonnet content.
-			// Don't overwrite the user's configured body to avoid drift.
-			// The body remains as whatever the user configured (or null if not set).
-		} else {
-			// Plain text body
-			state.Body = types.StringValue(body)
-		}
-	}
+	// Read the import mark before clearing it, so later refreshes do not count
+	// as imports.
+	imported, diags := req.Private.GetKey(ctx, privateStateImported)
+	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, privateStateImported, nil)...)
+
+	apiBody, _ := config["body"].(string)
+	state.Body = readBody(ctx, apiBody, state.Body, imported != nil)
 
 	// Read response settings
 	if response, ok := config["response"].(map[string]interface{}); ok {
@@ -1369,4 +1435,7 @@ func (r *ActionResource) ImportState(ctx context.Context, req resource.ImportSta
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("auth_method"), parsed.authMethod)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("url"), parsed.url)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("method"), parsed.httpMethod)...)
+	// Mark the resource as imported, so the Read that follows also reads the
+	// body. See readBody.
+	resp.Diagnostics.Append(resp.Private.SetKey(ctx, privateStateImported, []byte("true"))...)
 }
