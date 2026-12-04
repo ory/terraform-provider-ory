@@ -965,9 +965,14 @@ func (r *ActionResource) Create(ctx context.Context, req resource.CreateRequest,
 // whose filename is the SHA-512 of the body. readBody keeps prior while that
 // hash matches the body in prior, so a refresh downloads nothing. It downloads
 // the body when the hash differs, because the body changed outside Terraform,
-// and when importing is true, because state holds no body yet. When the
-// download fails, or the content does not match the hash, readBody returns the
-// URL, so the plan still shows that the body differs.
+// and when importing is true, because state holds no body yet.
+//
+// When a refresh cannot download the body, or the content does not match the
+// hash, readBody returns the URL, so the plan still shows that the body
+// differs. A later refresh downloads the body again. When an import cannot
+// download the body, readBody returns null and a warning instead. A URL in
+// state would reach the configuration that terraform plan -generate-config-out
+// writes, and the next update would then send the URL as the Jsonnet source.
 //
 // A null prior outside an import means that the configuration does not set
 // body. readBody then keeps null and does not read the body. Before issue #483
@@ -975,39 +980,51 @@ func (r *ActionResource) Create(ctx context.Context, req resource.CreateRequest,
 // Ory Console sets a body on every hook it creates. Reading the body here would
 // make the next plan remove the body of every such hook whose configuration
 // leaves body unset.
-func readBody(ctx context.Context, apiBody string, prior types.String, importing bool) types.String {
+func readBody(ctx context.Context, apiBody string, prior types.String, importing bool) (types.String, diag.Diagnostics) {
+	_, stored := helpers.HashFromURL(apiBody)
 	switch {
 	case prior.IsNull() && !importing:
-		return prior
-	case apiBody == prior.ValueString():
-		return prior
+		return prior, nil
+	case apiBody == prior.ValueString() && !stored:
+		// A storage URL equal to prior means that an earlier download failed,
+		// so it goes on to the download below.
+		return prior, nil
 	case apiBody == "":
 		// The hook has no body, so the body was removed outside Terraform.
-		return types.StringNull()
+		return types.StringNull(), nil
 	}
 	if decoded, ok := decodeBase64Body(apiBody); ok {
-		return types.StringValue(string(decoded))
+		return types.StringValue(string(decoded)), nil
 	}
-	if _, ok := helpers.HashFromURL(apiBody); !ok {
-		return types.StringValue(apiBody)
+	if !stored {
+		return types.StringValue(apiBody), nil
 	}
 	payload, ok := decodeBase64Body(prior.ValueString())
 	if !ok {
 		payload = []byte(prior.ValueString())
 	}
 	if helpers.URLHashMatchesContent(apiBody, payload) {
-		return prior
+		return prior, nil
 	}
 	content, err := fetchStoredBody(ctx, apiBody)
 	if err == nil && !helpers.URLHashMatchesContent(apiBody, content) {
 		err = errors.New("the downloaded body does not match the hash in the URL")
 	}
-	if err != nil {
+	switch {
+	case err == nil:
+		return types.StringValue(string(content)), nil
+	case importing:
+		var diags diag.Diagnostics
+		diags.AddWarning("Body not imported",
+			fmt.Sprintf("Downloading the body of this webhook from %s failed: %s. The import leaves body unset, "+
+				"so Terraform does not track the body. Retry the import to read the body, or set body in the "+
+				"configuration to manage it.", apiBody, err))
+		return types.StringNull(), diags
+	default:
 		tflog.Warn(ctx, "Keeping the body URL in state: downloading the stored body failed",
 			map[string]interface{}{"url": apiBody, "error": err.Error()})
-		return types.StringValue(apiBody)
+		return types.StringValue(apiBody), nil
 	}
-	return types.StringValue(string(content))
 }
 
 // decodeBase64Body decodes a base64:// body value. It reports false for any
@@ -1116,7 +1133,9 @@ func (r *ActionResource) Read(ctx context.Context, req resource.ReadRequest, res
 	resp.Diagnostics.Append(resp.Private.SetKey(ctx, privateStateImported, nil)...)
 
 	apiBody, _ := config["body"].(string)
-	state.Body = readBody(ctx, apiBody, state.Body, imported != nil)
+	body, bodyDiags := readBody(ctx, apiBody, state.Body, imported != nil)
+	resp.Diagnostics.Append(bodyDiags...)
+	state.Body = body
 
 	// Read response settings
 	if response, ok := config["response"].(map[string]interface{}); ok {

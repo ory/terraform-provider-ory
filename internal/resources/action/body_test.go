@@ -10,6 +10,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // storedBodyURL returns the object storage URL the Ory API reports for body.
@@ -20,8 +21,8 @@ func storedBodyURL(body string) string {
 
 // TestReadBody covers how readBody maps the body the API reports to state:
 // a stored body is downloaded only on import or when its hash no longer
-// matches state, and a configuration without a body never reads one outside
-// an import. Regression for issue #483.
+// matches state, a configuration without a body never reads one outside an
+// import, and an import never stores a storage URL. Regression for issue #483.
 func TestReadBody(t *testing.T) {
 	const (
 		body    = "function(ctx) {\n  identity_id: ctx.identity.id,\n}\n"
@@ -40,6 +41,8 @@ func TestReadBody(t *testing.T) {
 		// the test if readBody downloads.
 		download func() ([]byte, error)
 		want     types.String
+		// wantWarning is true when readBody must return the import warning.
+		wantWarning bool
 	}{
 		{
 			name:    "a configuration without a body does not read the stored body",
@@ -107,12 +110,36 @@ func TestReadBody(t *testing.T) {
 			want:     types.StringValue(storedBodyURL(changed)),
 		},
 		{
-			name:      "a download that does not match the hash keeps the URL",
-			apiBody:   storedBodyURL(changed),
-			prior:     types.StringNull(),
-			importing: true,
-			download:  func() ([]byte, error) { return []byte(changed[:10]), nil },
-			want:      types.StringValue(storedBodyURL(changed)),
+			name:     "a download that does not match the hash keeps the URL",
+			apiBody:  storedBodyURL(changed),
+			prior:    types.StringValue(body),
+			download: func() ([]byte, error) { return []byte(changed[:10]), nil },
+			want:     types.StringValue(storedBodyURL(changed)),
+		},
+		{
+			name:     "a storage URL left in state by a failed download is downloaded again",
+			apiBody:  storedBodyURL(changed),
+			prior:    types.StringValue(storedBodyURL(changed)),
+			download: func() ([]byte, error) { return []byte(changed), nil },
+			want:     types.StringValue(changed),
+		},
+		{
+			name:        "a failed download during an import leaves body unset with a warning",
+			apiBody:     storedBodyURL(body),
+			prior:       types.StringNull(),
+			importing:   true,
+			download:    func() ([]byte, error) { return nil, errDownload },
+			want:        types.StringNull(),
+			wantWarning: true,
+		},
+		{
+			name:        "an import download that does not match the hash leaves body unset with a warning",
+			apiBody:     storedBodyURL(body),
+			prior:       types.StringNull(),
+			importing:   true,
+			download:    func() ([]byte, error) { return []byte(body[:10]), nil },
+			want:        types.StringNull(),
+			wantWarning: true,
 		},
 		{
 			name:    "an inline base64 body is decoded",
@@ -149,11 +176,19 @@ func TestReadBody(t *testing.T) {
 				return tt.download()
 			}
 
-			got := readBody(context.Background(), tt.apiBody, tt.prior, tt.importing)
+			got, diags := readBody(context.Background(), tt.apiBody, tt.prior, tt.importing)
 
 			assert.Equal(t, tt.want, got)
 			if tt.download != nil {
 				assert.Equal(t, 1, downloads, "expected exactly one download")
+			}
+			assert.False(t, diags.HasError(), "readBody must never return an error: %v", diags)
+			if tt.wantWarning {
+				require.Len(t, diags.Warnings(), 1, "expected the import warning")
+				assert.Equal(t, "Body not imported", diags.Warnings()[0].Summary())
+				assert.Contains(t, diags.Warnings()[0].Detail(), tt.apiBody)
+			} else {
+				assert.Empty(t, diags, "expected no diagnostics")
 			}
 		})
 	}

@@ -220,7 +220,8 @@ An import also reads the Jsonnet `body` of the webhook, and
 `terraform plan -generate-config-out` writes it into the generated
 configuration. The Ory Console sets a body on every action it creates. If the
 configuration leaves `body` unset, the first plan after the import proposes to
-remove that body from the webhook.
+remove that body from the webhook. If the provider cannot download the body,
+the import warns and leaves `body` unset.
 
 An import does not read `webhook_auth_basic_auth_password` or
 `webhook_auth_api_key_value`, so an import never writes a secret to state. Set
