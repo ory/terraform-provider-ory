@@ -33,6 +33,7 @@ const (
 	defaultHTTPMethod    = "POST"
 	defaultAuthMethod    = "password"
 	timingBefore         = "before"
+	timingSubmit         = "submit"
 	timingAfter          = "after"
 	timingFailure        = "failure"
 	webhookAuthBasicAuth = "basic_auth"
@@ -133,7 +134,7 @@ The ` + "`auth_method`" + ` attribute specifies which authentication method trig
 | ` + "`lookup_secret`" + ` | Recovery/backup codes | "Backup Codes" |
 | ` + "`saml`" + ` | SAML single sign-on (SSO) | "SAML" |
 
-**Note:** ` + "`auth_method`" + ` only applies to ` + "`timing = \"after\"`" + ` webhooks on the ` + "`login`" + `, ` + "`registration`" + `, and ` + "`settings`" + ` flows. The ` + "`recovery`" + ` and ` + "`verification`" + ` flows are not scoped by authentication method, so ` + "`auth_method`" + ` is ignored for them and should be omitted. For ` + "`timing = \"before\"`" + ` hooks, the webhook runs before any authentication method. ` + "`timing = \"failure\"`" + ` hooks run for every authentication method, so ` + "`auth_method`" + ` is ignored for them too.
+**Note:** ` + "`auth_method`" + ` only applies to ` + "`timing = \"after\"`" + ` webhooks on the ` + "`login`" + `, ` + "`registration`" + `, and ` + "`settings`" + ` flows. The ` + "`recovery`" + ` and ` + "`verification`" + ` flows are not scoped by authentication method, so ` + "`auth_method`" + ` is ignored for them and should be omitted. For ` + "`timing = \"before\"`" + ` hooks, the webhook runs before any authentication method. ` + "`timing = \"submit\"`" + ` and ` + "`timing = \"failure\"`" + ` hooks run for every authentication method, so ` + "`auth_method`" + ` is ignored for them too.
 
 ### Method Availability by Flow
 
@@ -161,6 +162,20 @@ resource "ory_action" "profile_updated" {
   auth_method = "profile"
   url         = "https://api.example.com/webhooks/profile-updated"
   method      = "POST"
+}
+` + "```" + `
+
+## Login Submit Hooks
+
+Set ` + "`timing = \"submit\"`" + ` to call a webhook on every login submission, before Ory looks up the identifier, checks a credential, sends a code, or redirects to an identity provider. The Jsonnet body gets ` + "`ctx.submission`" + ` with the authentication method, the step, and, where the method has one, the submitted identifier or the chosen provider. Submit hooks exist only on the ` + "`login`" + ` flow. Set ` + "`can_interrupt = true`" + ` to let the endpoint block a submission, or ` + "`response_ignore = true`" + ` to run the webhook in the background. ` + "`response_parse`" + ` must stay ` + "`false`" + `.
+
+` + "```hcl" + `
+resource "ory_action" "login_risk_check" {
+  flow          = "login"
+  timing        = "submit"
+  url           = "https://api.example.com/webhooks/login-risk"
+  method        = "POST"
+  can_interrupt = true
 }
 ` + "```" + `
 
@@ -225,10 +240,11 @@ resource "ory_action" "api_key_webhook" {
 
 ## Import
 
-Actions use a composite ID format: ` + "`project_id:flow:timing:auth_method:method:url`" + `. For ` + "`before`" + ` and ` + "`failure`" + ` hooks, leave out the ` + "`auth_method`" + ` segment: ` + "`project_id:flow:timing:method:url`" + `.
+Actions use a composite ID format: ` + "`project_id:flow:timing:auth_method:method:url`" + `. For ` + "`before`" + `, ` + "`submit`" + `, and ` + "`failure`" + ` hooks, leave out the ` + "`auth_method`" + ` segment: ` + "`project_id:flow:timing:method:url`" + `.
 
 ` + "```shell" + `
 terraform import ory_action.welcome_email "550e8400-e29b-41d4-a716-446655440000:registration:after:password:POST:https://api.example.com/webhooks/welcome"
+terraform import ory_action.login_risk_check "550e8400-e29b-41d4-a716-446655440000:login:submit:POST:https://api.example.com/webhooks/login-risk"
 terraform import ory_action.failed_login "550e8400-e29b-41d4-a716-446655440000:login:failure:POST:https://api.example.com/webhooks/failed-login"
 ` + "```" + `
 
@@ -236,7 +252,7 @@ terraform import ory_action.failed_login "550e8400-e29b-41d4-a716-446655440000:l
 
 1. **project_id**: Settings → General → Project ID
 2. **flow**: The flow type shown in Actions page (login, registration, recovery, settings, verification)
-3. **timing**: "before", "after", or "failure" for the Pre-Hook, Post-Hook, or Failure-Hook execution timing
+3. **timing**: "before", "submit", "after", or "failure" for the Pre-Hook, Submit-Hook, Post-Hook, or Failure-Hook execution timing
 4. **auth_method**: The authentication method selected (defaults to "password" if not explicitly set)
 5. **url**: The exact webhook URL - must match exactly including trailing slashes
 
@@ -285,11 +301,11 @@ func (r *ActionResource) Schema(ctx context.Context, req resource.SchemaRequest,
 				},
 			},
 			"timing": schema.StringAttribute{
-				Description:         "When to trigger: 'before' (pre-hook), 'after' (post-hook), or 'failure' (login flow only: runs in the background when Ory rejects a login attempt).",
-				MarkdownDescription: "When to trigger the webhook. `before` runs before the flow starts (pre-hook). `after` runs after the user submits the flow (post-hook). `failure` runs in the background each time Ory rejects a login attempt, for example a wrong password or a rejected social sign-in. `failure` is only available on the `login` flow, and the webhook cannot parse the response or interrupt the flow.",
+				Description:         "When to trigger: 'before' (pre-hook), 'submit' (login flow only: runs on every login submission, before Ory checks it), 'after' (post-hook), or 'failure' (login flow only: runs in the background when Ory rejects a login attempt).",
+				MarkdownDescription: "When to trigger the webhook. `before` runs before the flow starts (pre-hook). `submit` runs on every login submission, before Ory looks up the identifier, checks a credential, sends a code, or redirects to an identity provider. With `can_interrupt = true`, a `submit` webhook can block the submission. `after` runs after the user submits the flow (post-hook). `failure` runs in the background each time Ory rejects a login attempt, for example a wrong password or a rejected social sign-in. `submit` and `failure` are only available on the `login` flow. A `submit` webhook cannot parse the response, and a `failure` webhook can neither parse the response nor interrupt the flow.",
 				Required:            true,
 				Validators: []validator.String{
-					stringvalidator.OneOf(timingBefore, timingAfter, timingFailure),
+					stringvalidator.OneOf(timingBefore, timingSubmit, timingAfter, timingFailure),
 				},
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
@@ -478,22 +494,50 @@ func (r *ActionResource) ValidateConfig(ctx context.Context, req resource.Valida
 		return
 	}
 
-	// Ory has failure hooks only on the login flow, at
-	// selfservice.flows.login.failure.hooks. The API accepts a failure hook
-	// written to any other flow with HTTP 200 and discards it. The Kratos config
-	// schema also pins can_interrupt and response.parse to false there, because
-	// failure hooks always run in the background, so the API rejects true with
-	// HTTP 400. Catch both at plan time.
-	if config.Timing.ValueString() == timingFailure {
-		if !config.Flow.IsNull() && !config.Flow.IsUnknown() && config.Flow.ValueString() != "login" {
+	// Ory has submit and failure hooks only on the login flow, at
+	// selfservice.flows.login.submit.hooks and
+	// selfservice.flows.login.failure.hooks. The API accepts such a hook written
+	// to any other flow with HTTP 200 and discards it, so catch that at plan time.
+	timing := config.Timing.ValueString()
+	loginOnlyTimings := map[string]string{timingSubmit: "Submit", timingFailure: "Failure"}
+	if label, ok := loginOnlyTimings[timing]; ok &&
+		!config.Flow.IsNull() && !config.Flow.IsUnknown() && config.Flow.ValueString() != "login" {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("timing"),
+			label+" hooks are only available on the login flow",
+			fmt.Sprintf("timing = %q is only available on the \"login\" flow, but flow is %q. "+
+				"Ory accepts a %s hook written to another flow with HTTP 200 but discards it.",
+				timing, config.Flow.ValueString(), timing),
+		)
+	}
+
+	switch timing {
+	case timingSubmit:
+		// A submit hook runs before Ory looks up the identity, so the Kratos
+		// config schema pins response.parse to false there. A submit hook blocks
+		// a submission with can_interrupt, and Kratos rejects can_interrupt
+		// together with response.ignore, because a hook that runs in the
+		// background cannot block. The API answers both with HTTP 400.
+		if config.ResponseParse.ValueBool() {
 			resp.Diagnostics.AddAttributeError(
-				path.Root("timing"),
-				"Failure hooks are only available on the login flow",
-				fmt.Sprintf("timing = %q is only available on the \"login\" flow, but flow is %q. "+
-					"Ory accepts a failure hook written to another flow with HTTP 200 but discards it.",
-					timingFailure, config.Flow.ValueString()),
+				path.Root("response_parse"),
+				"response_parse is not supported for submit hooks",
+				"Ory runs submit hooks before it looks up the identity, so there is no identity to update. "+
+					"Remove response_parse or set it to false. To let the webhook block a login submission, set can_interrupt = true.",
 			)
 		}
+		if config.ResponseIgnore.ValueBool() && config.CanInterrupt.ValueBool() {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("can_interrupt"),
+				"can_interrupt and response_ignore cannot both be true",
+				"With response_ignore = true, Ory runs the submit hook in the background, so the webhook cannot block the login submission. "+
+					"Set response_ignore = false to let the webhook block submissions, or set can_interrupt = false to run it in the background.",
+			)
+		}
+	case timingFailure:
+		// The Kratos config schema pins can_interrupt and response.parse to
+		// false for failure hooks, because they always run in the background,
+		// so the API rejects true with HTTP 400.
 		if config.ResponseParse.ValueBool() {
 			resp.Diagnostics.AddAttributeError(
 				path.Root("response_parse"),
@@ -511,11 +555,12 @@ func (r *ActionResource) ValidateConfig(ctx context.Context, req resource.Valida
 	}
 
 	// auth_method only takes effect for "after" hooks on the login, registration,
-	// and settings flows. It is ignored for "before" and "failure" hooks and for
-	// the recovery and verification flows, which store their hooks in a single
-	// flat array. Warn when it is set explicitly but will have no effect, so users
-	// aren't surprised. Timing is only considered when known, to avoid false
-	// positives for auth-scoped flows whose timing is resolved at apply time.
+	// and settings flows. It is ignored for "before", "submit", and "failure"
+	// hooks and for the recovery and verification flows, which store their hooks
+	// in a single flat array. Warn when it is set explicitly but will have no
+	// effect, so users aren't surprised. Timing is only considered when known, to
+	// avoid false positives for auth-scoped flows whose timing is resolved at
+	// apply time.
 	if !config.AuthMethod.IsNull() && !config.AuthMethod.IsUnknown() &&
 		!config.Flow.IsNull() && !config.Flow.IsUnknown() {
 		flow := config.Flow.ValueString()
@@ -1280,6 +1325,7 @@ type actionImportID struct {
 // Import ID layouts (colon-separated, the url is always the tail):
 //   - For "after" timing:   project_id:flow:after:auth_method:method:url
 //   - For "before" timing:  project_id:flow:before:method:url
+//   - For "submit" timing:  project_id:login:submit:method:url
 //   - For "failure" timing: project_id:login:failure:method:url
 //
 // The method segment is optional and defaults to POST (legacy formats).
@@ -1292,11 +1338,13 @@ func parseActionImportID(id string) (actionImportID, string) {
 	const importFormatHelp = "Import ID must be in one of these formats:\n" +
 		"  - For 'after' timing: project_id:flow:after:auth_method:method:url\n" +
 		"  - For 'before' timing: project_id:flow:before:method:url\n" +
+		"  - For 'submit' timing: project_id:login:submit:method:url\n" +
 		"  - For 'failure' timing: project_id:login:failure:method:url\n" +
 		"The method segment is optional and defaults to POST.\n\n" +
 		"Examples:\n" +
 		"  550e8400-...:registration:after:password:POST:https://api.example.com/webhook\n" +
 		"  550e8400-...:login:before:PATCH:https://api.example.com/validate\n" +
+		"  550e8400-...:login:submit:POST:https://api.example.com/login-risk\n" +
 		"  550e8400-...:login:failure:POST:https://api.example.com/failed-login"
 
 	parts := strings.SplitN(id, ":", 4)
@@ -1312,8 +1360,8 @@ func parseActionImportID(id string) (actionImportID, string) {
 	}
 	rest := parts[3]
 
-	if parsed.timing != timingBefore && parsed.timing != timingAfter && parsed.timing != timingFailure {
-		return actionImportID{}, fmt.Sprintf("Invalid timing '%s'. Must be 'before', 'after', or 'failure'.\n\n%s", parsed.timing, importFormatHelp)
+	if !slices.Contains([]string{timingBefore, timingSubmit, timingAfter, timingFailure}, parsed.timing) {
+		return actionImportID{}, fmt.Sprintf("Invalid timing '%s'. Must be 'before', 'submit', 'after', or 'failure'.\n\n%s", parsed.timing, importFormatHelp)
 	}
 
 	if parsed.timing == timingAfter {

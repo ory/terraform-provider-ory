@@ -151,6 +151,30 @@ func TestImportSkillActionsJQToleratesUnexpectedShapes(t *testing.T) {
 			want:   `[]`,
 		},
 		{
+			// Login submit hooks also sit in a flat array with no auth-method
+			// level, so the import ID has no auth-method segment either.
+			name: "submit hooks on login",
+			config: flowsConfig(obj{"login": obj{"submit": obj{
+				"hooks": []any{webHook()},
+			}}}),
+			want: `[{"label":"login_submit","id":"login:submit:POST:https://a.test"}]`,
+		},
+		{
+			name:   "submit is not an object",
+			config: flowsConfig(obj{"login": obj{"submit": "nope"}}),
+			want:   `[]`,
+		},
+		{
+			// Submit and failure hooks exist only on login, and ory_action
+			// rejects them on any other flow, so the inventory skips them there.
+			name: "submit and failure hooks on registration are skipped",
+			config: flowsConfig(obj{"registration": obj{
+				"submit":  obj{"hooks": []any{webHook()}},
+				"failure": obj{"hooks": []any{webHook()}},
+			}}),
+			want: `[]`,
+		},
+		{
 			name:   "flows missing entirely",
 			config: obj{},
 			want:   `[]`,

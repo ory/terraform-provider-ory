@@ -104,11 +104,11 @@ func TestAuthMethodValidatorAcceptsDocumentedMethods(t *testing.T) {
 	assert.True(t, authMethodValidate(t, "magic").HasError(), "an unknown auth_method must be rejected")
 }
 
-// TestTimingValidatorAcceptsFailure verifies the timing enum accepts "failure"
-// for login failure hooks next to "before" and "after", and still rejects an
-// unknown value.
-func TestTimingValidatorAcceptsFailure(t *testing.T) {
-	for _, timing := range []string{"before", "after", "failure"} {
+// TestTimingValidatorAcceptsAllTimings verifies the timing enum accepts
+// "submit" and "failure" for login submit and failure hooks next to "before"
+// and "after", and still rejects an unknown value.
+func TestTimingValidatorAcceptsAllTimings(t *testing.T) {
+	for _, timing := range []string{"before", "submit", "after", "failure"} {
 		assert.Falsef(t, stringAttrValidate(t, "timing", timing).HasError(), "timing %q must be accepted", timing)
 	}
 	assert.True(t, stringAttrValidate(t, "timing", "sideways").HasError(), "an unknown timing must be rejected")
@@ -257,7 +257,12 @@ func TestHookPath(t *testing.T) {
 			want: "/services/identity/config/selfservice/flows/verification/before/hooks",
 		},
 		{
-			// Login failure hooks have no auth-method level, so auth_method is ignored.
+			// Login submit and failure hooks have no auth-method level, so
+			// auth_method is ignored.
+			name: "login submit is flat", flow: "login", timing: "submit", authMethod: "password",
+			want: "/services/identity/config/selfservice/flows/login/submit/hooks",
+		},
+		{
 			name: "login failure is flat", flow: "login", timing: "failure", authMethod: "password",
 			want: "/services/identity/config/selfservice/flows/login/failure/hooks",
 		},
@@ -360,11 +365,12 @@ func TestGetHooksFromProject_BeforeTiming(t *testing.T) {
 	assert.Equal(t, "https://example.com/pre-login", config["url"])
 }
 
-// TestGetHooksFromProject_FailureTiming verifies login failure hooks are read
-// from the flat selfservice.flows.login.failure.hooks array. Ory leaves the
-// failure key out of the config until it holds a hook, so a missing key must
-// read as no hooks rather than an error.
-func TestGetHooksFromProject_FailureTiming(t *testing.T) {
+// TestGetHooksFromProject_LoginSubmitAndFailureTiming verifies login submit and
+// failure hooks are read from the flat selfservice.flows.login.submit.hooks and
+// selfservice.flows.login.failure.hooks arrays, each timing from its own array.
+// Ory leaves either key out of the config until it holds a hook, so a missing
+// key must read as no hooks rather than an error.
+func TestGetHooksFromProject_LoginSubmitAndFailureTiming(t *testing.T) {
 	r := &ActionResource{}
 	cfg := map[string]interface{}{
 		"selfservice": map[string]interface{}{
@@ -375,25 +381,33 @@ func TestGetHooksFromProject_FailureTiming(t *testing.T) {
 							"hooks": []interface{}{actionTestWebhook("https://example.com/post-login")},
 						},
 					},
+					"submit": map[string]interface{}{
+						"hooks": []interface{}{actionTestWebhook("https://example.com/login-submit")},
+					},
 					"failure": map[string]interface{}{
-						"hooks": []interface{}{actionTestWebhook("https://example.com/failed-login")},
+						"hooks": []interface{}{actionTestWebhook("https://example.com/login-failure")},
 					},
 				},
 			},
 		},
 	}
-	hooks := r.getHooksFromProject(actionTestProject(cfg), "login", "failure", "password")
-	require.Len(t, hooks, 1)
-	config, _ := hooks[0]["config"].(map[string]interface{})
-	assert.Equal(t, "https://example.com/failed-login", config["url"])
-
-	noFailureKey := afterConfig("login", map[string]interface{}{
+	noTimingKeys := afterConfig("login", map[string]interface{}{
 		"password": map[string]interface{}{
 			"hooks": []interface{}{actionTestWebhook("https://example.com/post-login")},
 		},
 	})
-	assert.Empty(t, r.getHooksFromProject(actionTestProject(noFailureKey), "login", "failure", "password"),
-		"a login flow without a failure key has no failure hooks")
+
+	for _, timing := range []string{"submit", "failure"} {
+		t.Run(timing, func(t *testing.T) {
+			hooks := r.getHooksFromProject(actionTestProject(cfg), "login", timing, "password")
+			require.Len(t, hooks, 1)
+			config, _ := hooks[0]["config"].(map[string]interface{})
+			assert.Equal(t, "https://example.com/login-"+timing, config["url"])
+
+			assert.Empty(t, r.getHooksFromProject(actionTestProject(noTimingKeys), "login", timing, "password"),
+				"a login flow without a %s key has no %s hooks", timing, timing)
+		})
+	}
 }
 
 // TestGetHooksFromProject_DeletedProject verifies a soft-deleted project (which

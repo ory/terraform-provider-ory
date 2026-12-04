@@ -1,0 +1,8 @@
+resource "ory_action" "test" {
+  project_id    = "[[ .ProjectID ]]"
+  flow          = "login"
+  timing        = "submit"
+  url           = "[[ .WebhookURL ]]/login-submit"
+  method        = "POST"
+  can_interrupt = true
+}

@@ -32,6 +32,25 @@ resource "ory_action" "after_login_saml" {
   method      = "POST"
 }
 
+# Login submit webhook: runs on every login submission, before Ory checks the
+# credentials. With can_interrupt = true, the endpoint can block the attempt by
+# answering 400 or 403 with a messages body. Submit hooks exist only on the
+# login flow and run for every authentication method.
+resource "ory_action" "login_risk_check" {
+  flow          = "login"
+  timing        = "submit"
+  url           = "https://api.example.com/webhooks/login-risk"
+  method        = "POST"
+  can_interrupt = true
+  body          = <<-JSONNET
+    function(ctx) {
+      method: ctx.submission.method,
+      step: ctx.submission.step,
+      identifier: std.get(ctx.submission, "identifier", null)
+    }
+  JSONNET
+}
+
 # Login failure webhook: runs in the background each time Ory rejects a login
 # attempt, for example a wrong password. Failure hooks exist only on the login
 # flow, run for every authentication method, and cannot parse the response or

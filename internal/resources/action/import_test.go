@@ -84,6 +84,18 @@ func TestParseActionImportID_valid(t *testing.T) {
 			id:   testProjectID + ":login:failure:https://api.example.com/failed-login",
 			want: actionImportID{projectID: testProjectID, flow: "login", timing: "failure", authMethod: "password", httpMethod: "POST", url: "https://api.example.com/failed-login"},
 		},
+		{
+			// Login submit hooks have no auth-method level either, so their
+			// import ID uses the before layout too.
+			name: "submit with explicit method",
+			id:   testProjectID + ":login:submit:PUT:https://api.example.com/login-risk",
+			want: actionImportID{projectID: testProjectID, flow: "login", timing: "submit", authMethod: "password", httpMethod: "PUT", url: "https://api.example.com/login-risk"},
+		},
+		{
+			name: "submit without method defaults to POST",
+			id:   testProjectID + ":login:submit:https://api.example.com/login-risk",
+			want: actionImportID{projectID: testProjectID, flow: "login", timing: "submit", authMethod: "password", httpMethod: "POST", url: "https://api.example.com/login-risk"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -111,7 +123,7 @@ func TestParseActionImportID_invalid(t *testing.T) {
 		{
 			name:       "invalid timing",
 			id:         testProjectID + ":login:sideways:https://api.example.com/hook",
-			wantDetail: "Invalid timing 'sideways'. Must be 'before', 'after', or 'failure'.",
+			wantDetail: "Invalid timing 'sideways'. Must be 'before', 'submit', 'after', or 'failure'.",
 		},
 		{
 			name:       "after missing url after auth_method",

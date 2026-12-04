@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -243,25 +245,114 @@ func TestValidateConfig_AuthMethodOnBeforeTiming_Warns(t *testing.T) {
 	assert.NotEmpty(t, resp.Diagnostics.Warnings(), "expected a warning for auth_method on a before hook")
 }
 
-// TestValidateConfig_AuthMethodOnFailureTiming_Warns verifies that auth_method
-// set on a login failure hook warns, since failure hooks run for every
-// authentication method.
-func TestValidateConfig_AuthMethodOnFailureTiming_Warns(t *testing.T) {
-	r := &ActionResource{}
-	ctx := context.Background()
+// TestValidateConfig_AuthMethodOnSubmitAndFailureTiming_Warns verifies that
+// auth_method set on a login submit or failure hook warns, since those hooks
+// run for every authentication method.
+func TestValidateConfig_AuthMethodOnSubmitAndFailureTiming_Warns(t *testing.T) {
+	for _, timing := range []string{"submit", "failure"} {
+		t.Run(timing, func(t *testing.T) {
+			r := &ActionResource{}
+			ctx := context.Background()
 
-	req := buildActionTestConfig(t, ActionResourceModel{
-		Flow:       types.StringValue("login"),
-		Timing:     types.StringValue("failure"),
-		AuthMethod: types.StringValue("password"),
-		URL:        types.StringValue("https://example.com/webhook"),
-	})
-	var resp resource.ValidateConfigResponse
-	r.ValidateConfig(ctx, req, &resp)
+			req := buildActionTestConfig(t, ActionResourceModel{
+				Flow:       types.StringValue("login"),
+				Timing:     types.StringValue(timing),
+				AuthMethod: types.StringValue("password"),
+				URL:        types.StringValue("https://example.com/webhook"),
+			})
+			var resp resource.ValidateConfigResponse
+			r.ValidateConfig(ctx, req, &resp)
 
-	assert.False(t, resp.Diagnostics.HasError(), "auth_method on a failure hook must not be an error: %v", resp.Diagnostics.Errors())
-	require.NotEmpty(t, resp.Diagnostics.Warnings(), "expected a warning for auth_method on a failure hook")
-	assert.Contains(t, resp.Diagnostics.Warnings()[0].Detail(), `ignored for "failure" hooks`)
+			assert.False(t, resp.Diagnostics.HasError(), "auth_method on a %s hook must not be an error: %v", timing, resp.Diagnostics.Errors())
+			require.NotEmpty(t, resp.Diagnostics.Warnings(), "expected a warning for auth_method on a %s hook", timing)
+			assert.Contains(t, resp.Diagnostics.Warnings()[0].Detail(), `ignored for "`+timing+`" hooks`)
+		})
+	}
+}
+
+// TestValidateConfig_SubmitTimingOnLogin_Passes verifies the supported login
+// submit hook configurations produce no diagnostics: a hook that can block the
+// submission, a hook that runs in the background, and a hook whose flow is not
+// yet known.
+func TestValidateConfig_SubmitTimingOnLogin_Passes(t *testing.T) {
+	tests := map[string]ActionResourceModel{
+		"blocking": {
+			Flow:           types.StringValue("login"),
+			ResponseIgnore: types.BoolValue(false),
+			ResponseParse:  types.BoolValue(false),
+			CanInterrupt:   types.BoolValue(true),
+		},
+		"background": {
+			Flow:           types.StringValue("login"),
+			ResponseIgnore: types.BoolValue(true),
+			ResponseParse:  types.BoolValue(false),
+			CanInterrupt:   types.BoolValue(false),
+		},
+		"unknown flow": {
+			Flow:         types.StringUnknown(),
+			CanInterrupt: types.BoolValue(true),
+		},
+	}
+	for name, model := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := &ActionResource{}
+			ctx := context.Background()
+
+			model.Timing = types.StringValue("submit")
+			model.URL = types.StringValue("https://example.com/webhook")
+			req := buildActionTestConfig(t, model)
+			var resp resource.ValidateConfigResponse
+			r.ValidateConfig(ctx, req, &resp)
+
+			assert.Empty(t, resp.Diagnostics, "a login submit hook must not produce diagnostics: %v", resp.Diagnostics)
+		})
+	}
+}
+
+// TestValidateConfig_SubmitTimingResponseHandling_Errors verifies that
+// response_parse, and can_interrupt together with response_ignore, are rejected
+// at plan time for a submit hook. The Kratos config schema pins response.parse
+// to false at that position and rejects can_interrupt with response.ignore, so
+// the API answers both with HTTP 400.
+func TestValidateConfig_SubmitTimingResponseHandling_Errors(t *testing.T) {
+	tests := []struct {
+		name    string
+		model   ActionResourceModel
+		attr    string
+		summary string
+	}{
+		{
+			name:    "response_parse",
+			model:   ActionResourceModel{ResponseParse: types.BoolValue(true)},
+			attr:    "response_parse",
+			summary: "response_parse is not supported for submit hooks",
+		},
+		{
+			name:    "can_interrupt with response_ignore",
+			model:   ActionResourceModel{ResponseIgnore: types.BoolValue(true), CanInterrupt: types.BoolValue(true)},
+			attr:    "can_interrupt",
+			summary: "can_interrupt and response_ignore cannot both be true",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &ActionResource{}
+			ctx := context.Background()
+
+			tt.model.Flow = types.StringValue("login")
+			tt.model.Timing = types.StringValue("submit")
+			tt.model.URL = types.StringValue("https://example.com/webhook")
+			req := buildActionTestConfig(t, tt.model)
+			var resp resource.ValidateConfigResponse
+			r.ValidateConfig(ctx, req, &resp)
+
+			require.Len(t, resp.Diagnostics.Errors(), 1, "expected exactly one error: %v", resp.Diagnostics)
+			assert.Equal(t, tt.summary, resp.Diagnostics.Errors()[0].Summary())
+			withPath, ok := resp.Diagnostics.Errors()[0].(diag.DiagnosticWithPath)
+			require.True(t, ok, "the error must point at an attribute")
+			assert.Equal(t, path.Root(tt.attr), withPath.Path())
+		})
+	}
 }
 
 // TestValidateConfig_FailureTimingOnLogin_Passes verifies the supported login
@@ -292,27 +383,34 @@ func TestValidateConfig_FailureTimingOnLogin_Passes(t *testing.T) {
 	}
 }
 
-// TestValidateConfig_FailureTimingOnOtherFlows_Errors verifies failure hooks
-// are rejected at plan time on every flow except login. Ory accepts such a
-// write with HTTP 200 and discards it, so without the error the first signal
-// is an opaque verification failure during apply.
-func TestValidateConfig_FailureTimingOnOtherFlows_Errors(t *testing.T) {
-	for _, flow := range []string{"registration", "settings", "recovery", "verification"} {
-		t.Run(flow, func(t *testing.T) {
-			r := &ActionResource{}
-			ctx := context.Background()
+// TestValidateConfig_SubmitAndFailureTimingOnOtherFlows_Errors verifies submit
+// and failure hooks are rejected at plan time on every flow except login. Ory
+// accepts such a write with HTTP 200 and discards it, so without the error the
+// first signal is an opaque verification failure during apply.
+func TestValidateConfig_SubmitAndFailureTimingOnOtherFlows_Errors(t *testing.T) {
+	summaries := map[string]string{
+		"submit":  "Submit hooks are only available on the login flow",
+		"failure": "Failure hooks are only available on the login flow",
+	}
+	for timing, summary := range summaries {
+		for _, flow := range []string{"registration", "settings", "recovery", "verification"} {
+			t.Run(timing+"/"+flow, func(t *testing.T) {
+				r := &ActionResource{}
+				ctx := context.Background()
 
-			req := buildActionTestConfig(t, ActionResourceModel{
-				Flow:   types.StringValue(flow),
-				Timing: types.StringValue("failure"),
-				URL:    types.StringValue("https://example.com/webhook"),
+				req := buildActionTestConfig(t, ActionResourceModel{
+					Flow:   types.StringValue(flow),
+					Timing: types.StringValue(timing),
+					URL:    types.StringValue("https://example.com/webhook"),
+				})
+				var resp resource.ValidateConfigResponse
+				r.ValidateConfig(ctx, req, &resp)
+
+				require.True(t, resp.Diagnostics.HasError(), "expected an error for a %s hook on the %q flow", timing, flow)
+				assert.Equal(t, summary, resp.Diagnostics.Errors()[0].Summary())
+				assert.Contains(t, resp.Diagnostics.Errors()[0].Detail(), "Ory accepts a "+timing+" hook written to another flow")
 			})
-			var resp resource.ValidateConfigResponse
-			r.ValidateConfig(ctx, req, &resp)
-
-			require.True(t, resp.Diagnostics.HasError(), "expected an error for a failure hook on the %q flow", flow)
-			assert.Equal(t, "Failure hooks are only available on the login flow", resp.Diagnostics.Errors()[0].Summary())
-		})
+		}
 	}
 }
 
