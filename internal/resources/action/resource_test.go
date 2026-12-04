@@ -404,14 +404,13 @@ func TestAccActionResource_bodyUpdateAfterOutOfBandChange(t *testing.T) {
 			{
 				// The other writer removes its hook again, so the destroy after
 				// this step starts from a stale view with this hook one index off.
+				// The API reports the body as an object storage URL, and the
+				// import must read the Jsonnet source back from it (issue #483).
 				PreConfig:         func() { cleanupDanglingWebhook(t, hookPath, otherURL) },
 				ResourceName:      "ory_action.test",
 				ImportState:       true,
 				ImportStateIdFunc: actionImportStateIDFunc,
 				ImportStateVerify: true,
-				// The API stores the body as an object storage URL, so an import
-				// cannot recover the Jsonnet source.
-				ImportStateVerifyIgnore: []string{"body"},
 			},
 		},
 	})

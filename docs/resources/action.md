@@ -419,6 +419,8 @@ The `method` attribute specifies the HTTP method used when calling the webhook:
 
 Terraform updates an action in place when you change `body`, `method`, `response_ignore`, `response_parse`, `can_interrupt`, or a `webhook_auth_*` attribute. The webhook keeps its position in the hooks array.
 
+When the configuration sets `body`, `terraform plan` also shows a body change made outside Terraform, for example in the Ory Console. When the configuration leaves `body` unset, Terraform does not track the body of the webhook.
+
 A change to `project_id`, `flow`, `timing`, `auth_method`, or `url` replaces the action. By default, Terraform deletes the old webhook before it creates the new one, so the flow runs without the webhook for a short time. The new webhook goes to the end of the hooks array. To create the new webhook before Terraform deletes the old one, set `create_before_destroy`:
 
 ```hcl
@@ -460,6 +462,18 @@ terraform import ory_action.example "project_id:login:submit:method:url"
 ```shell
 terraform import ory_action.example "project_id:login:failure:method:url"
 ```
+
+An import also reads the Jsonnet `body` of the webhook, and
+`terraform plan -generate-config-out` writes it into the generated
+configuration. The Ory Console sets a body on every action it creates. If the
+configuration leaves `body` unset, the first plan after the import proposes to
+remove that body from the webhook. If the provider cannot download the body,
+the import warns and leaves `body` unset.
+
+An import does not read `webhook_auth_basic_auth_password` or
+`webhook_auth_api_key_value`, so an import never writes a secret to state. Set
+the secret, or its write-only `_wo` variant, in the configuration. The first
+apply after the import sends the secret to Ory again.
 
 ### Examples
 
