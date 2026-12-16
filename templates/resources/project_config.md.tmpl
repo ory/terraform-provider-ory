@@ -252,6 +252,25 @@ resource "ory_project_config" "main" {
 
 The provider sends all four values in one request, so you can turn on both factors and set their channels in one apply. To send codes by SMS, Ory needs an SMS channel: a `courier_channels` entry with the ID `sms`. The API accepts `sms` for either attribute without checking for that channel. For details, see [Choose how each factor sends codes](https://www.ory.com/docs/network/kratos/mfa/mfa-via-sms#code-via) in the Ory documentation.
 
+## Passkeys as a Second Factor
+
+`selfservice_methods_passkey_config_aal2` sets when passkeys reach authenticator assurance level 2 (AAL2):
+
+- `never`, the default, keeps every passkey login at AAL1.
+- `if_user_verified` lets a passkey login reach AAL2 when the authenticator verifies the user with a PIN or biometrics. Passkeys registered with user verification also count as a second factor after another first factor, such as a password.
+
+The API rejects `if_user_verified` while `selfservice_methods_passkey_config_authenticator_selection_user_verification` is `discouraged`. The provider sends both values in one request, so one apply can change both.
+
+```hcl
+resource "ory_project_config" "main" {
+  selfservice_methods_passkey_enabled                                          = true
+  selfservice_methods_passkey_config_authenticator_selection_user_verification = "required"
+  selfservice_methods_passkey_config_aal2                                      = "if_user_verified"
+}
+```
+
+`if_user_verified` also changes what existing users see. If `session_whoami_required_aal` is `highest_available`, a user who signs in with a password and holds a passkey registered with user verification is asked to step up. For details, see [Passkeys and AAL2](https://www.ory.com/docs/network/kratos/passwordless/passkeys#passkeys-and-aal2) in the Ory documentation.
+
 ## Session Tokenizer Templates
 
 `session_tokenizer_templates` configures how Ory converts a session to a JWT for `/sessions/whoami?tokenize_as=<template>`. Each template signs its tokens with the private key in its JWKS. Anyone who can read that JWKS can mint session tokens for any identity in the project.

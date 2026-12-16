@@ -6,6 +6,7 @@ resource "ory_project_config" "test" {
   selfservice_methods_passkey_config_authenticator_selection_user_verification = "[[ .UserVerification ]]"
   selfservice_methods_passkey_config_timeouts_login                            = "[[ .LoginTimeout ]]"
   selfservice_methods_passkey_config_timeouts_registration                     = "[[ .RegistrationTimeout ]]"
+  selfservice_methods_passkey_config_aal2                                      = "[[ .AAL2 ]]"
 
   security_restricted_origins = [[ .RestrictedOrigins ]]
 }

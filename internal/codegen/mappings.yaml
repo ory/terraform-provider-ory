@@ -1764,10 +1764,16 @@ attributes:
     validators:
       one_of: ["any", "email", "sms"]
 
-  # --- Auto-discovered entries (review names/descriptions before merging) ---
+  # --- Added from spec v1.22.103 (ory/sdk spec/client), 2026-12-16 ---
+  # Verified against the live API: "never" and "if_user_verified" round-trip,
+  # an empty string or a remove drops the key, and other values get HTTP 400.
+  # The API rejects "if_user_verified" while user_verification is
+  # "discouraged" (HTTP 400), and it checks the final document, so one PATCH
+  # can change both.
   - name: selfservice_methods_passkey_config_aal2
-    go_field: SelfserviceMethodsPasskeyConfigAal2
+    go_field: SelfserviceMethodsPasskeyConfigAAL2
     type: string
     openapi_property: kratos_selfservice_methods_passkey_config_aal2
-    description: "When a passkey satisfies AAL2: never or if_user_verified."
-
+    description: "When passkeys reach authenticator assurance level 2 (AAL2): `never`, the default, or `if_user_verified`. With `if_user_verified`, a passkey login reaches AAL2 when the authenticator verifies the user with a PIN or biometrics. Passkeys registered with user verification also count as a second factor. A passkey that only confirms presence stays at AAL1. The API rejects `if_user_verified` while `selfservice_methods_passkey_config_authenticator_selection_user_verification` is `discouraged`."
+    validators:
+      one_of: ["never", "if_user_verified"]
