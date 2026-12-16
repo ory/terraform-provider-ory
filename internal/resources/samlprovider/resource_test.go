@@ -424,3 +424,103 @@ func TestAccSAMLProviderResource_additionalACSURLs(t *testing.T) {
 		},
 	})
 }
+
+// TestAccSAMLProviderResource_nativeEngine covers the native engine settings.
+// A native provider needs the project's preview_enable_native_saml_engine
+// flag, so the test runs on a fresh project instead of the shared acceptance
+// project. It creates a native provider with every setting, moves it to
+// idp_metadata_url with other values, switches it to the jackson engine in
+// place and back. Every apply step also proves that a refresh and a new plan
+// show no diff. Import reads the provider's default project, so it cannot reach the
+// fresh project, and the manual CLI check covers it.
+func TestAccSAMLProviderResource_nativeEngine(t *testing.T) {
+	acctest.RequireProjectTests(t)
+
+	const name = "ory_saml_provider.test"
+	metadata := buildTestMetadataXML(t)
+	projectName := fmt.Sprintf("tf-acc-saml-native-%d", time.Now().UnixNano())
+	config := func(settings string) string {
+		return acctest.LoadTestConfig(t, "testdata/native_engine_fresh_project.tf.tmpl", map[string]string{
+			"Name": projectName, "Settings": settings,
+		})
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.AccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: config(`
+  engine                                = "native"
+  raw_idp_metadata_xml                  = "` + metadata + `"
+  binding                               = "http-post"
+  sign_authn_requests                   = true
+  force_authn                           = true
+  require_encrypted_assertion           = false
+  polis_compat_ignore_encrypted_name_id = true
+  allowed_name_id_formats               = ["urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"]
+  allowed_signature_algorithms          = ["http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"]
+  allowed_digest_algorithms             = ["http://www.w3.org/2001/04/xmlenc#sha256"]
+  sp_key                                = "builtin:polis_compat"`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "engine", "native"),
+					resource.TestCheckResourceAttr(name, "binding", "http-post"),
+					resource.TestCheckResourceAttr(name, "sign_authn_requests", "true"),
+					resource.TestCheckResourceAttr(name, "force_authn", "true"),
+					resource.TestCheckResourceAttr(name, "require_encrypted_assertion", "false"),
+					resource.TestCheckResourceAttr(name, "polis_compat_ignore_encrypted_name_id", "true"),
+					resource.TestCheckResourceAttr(name, "allowed_name_id_formats.0", "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"),
+					resource.TestCheckResourceAttr(name, "allowed_signature_algorithms.0", "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"),
+					resource.TestCheckResourceAttr(name, "allowed_digest_algorithms.0", "http://www.w3.org/2001/04/xmlenc#sha256"),
+					resource.TestCheckResourceAttr(name, "sp_key", "builtin:polis_compat"),
+					resource.TestMatchResourceAttr(name, "sp_entity_id", regexp.MustCompile(`/self-service/methods/saml`)),
+					resource.TestCheckNoResourceAttr(name, "polis_route_kind"),
+				),
+			},
+			{
+				Config: config(`
+  engine                       = "native"
+  idp_metadata_url             = "https://example.com/saml/metadata"
+  binding                      = "http-redirect"
+  sign_authn_requests          = false
+  allowed_name_id_formats      = []
+  allowed_signature_algorithms = ["http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256", "http://www.w3.org/2000/09/xmldsig#rsa-sha1"]`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "idp_metadata_url", "https://example.com/saml/metadata"),
+					resource.TestCheckNoResourceAttr(name, "raw_idp_metadata_xml"),
+					resource.TestCheckResourceAttr(name, "binding", "http-redirect"),
+					resource.TestCheckResourceAttr(name, "sign_authn_requests", "false"),
+					resource.TestCheckNoResourceAttr(name, "force_authn"),
+					resource.TestCheckNoResourceAttr(name, "polis_compat_ignore_encrypted_name_id"),
+					resource.TestCheckResourceAttr(name, "allowed_name_id_formats.#", "0"),
+					resource.TestCheckResourceAttr(name, "allowed_signature_algorithms.#", "2"),
+					resource.TestCheckNoResourceAttr(name, "allowed_digest_algorithms"),
+					resource.TestCheckNoResourceAttr(name, "sp_key"),
+				),
+			},
+			{
+				Config: config(`
+  raw_idp_metadata_xml = "` + metadata + `"`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "engine", "jackson"),
+					resource.TestCheckNoResourceAttr(name, "binding"),
+					resource.TestCheckNoResourceAttr(name, "idp_metadata_url"),
+					resource.TestCheckNoResourceAttr(name, "allowed_signature_algorithms"),
+					resource.TestCheckResourceAttrSet(name, "polis_route_kind"),
+				),
+			},
+			// The last step must be a valid configuration, because the
+			// post-test destroy runs with it.
+			{
+				Config: config(`
+  engine               = "native"
+  raw_idp_metadata_xml = "` + metadata + `"
+  sp_key               = "builtin:polis_compat"`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(name, "engine", "native"),
+					resource.TestCheckResourceAttr(name, "sp_key", "builtin:polis_compat"),
+				),
+			},
+		},
+	})
+}

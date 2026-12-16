@@ -3,6 +3,7 @@ package samlprovider
 import (
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	ory "github.com/ory/client-go"
 	"github.com/stretchr/testify/assert"
@@ -174,17 +175,74 @@ func TestReadIdPInitiatedLoginEnabled(t *testing.T) {
 	assert.Equal(t, types.BoolNull(), readIdPInitiatedLoginEnabled(withoutKey, types.BoolValue(true)), "a prior true with a missing key is drift")
 }
 
-// The API prunes an empty additional_acs_urls list, so a missing key must keep
-// a configured empty list and read as null otherwise.
-func TestReadAdditionalACSURLs(t *testing.T) {
+// The API prunes an empty list, such as additional_acs_urls, so a missing key
+// must keep a configured empty list and read as null otherwise.
+func TestReadStringList(t *testing.T) {
 	empty := types.ListValueMust(types.StringType, nil)
 	stored := map[string]interface{}{"additional_acs_urls": []interface{}{"https://a.example.com/acs", "https://b.example.com/acs"}}
 
-	got := readAdditionalACSURLs(stored, types.ListNull(types.StringType))
+	got := readStringList(stored, "additional_acs_urls", types.ListNull(types.StringType))
 	require.Len(t, got.Elements(), 2)
 	assert.Equal(t, types.StringValue("https://b.example.com/acs"), got.Elements()[1])
 
-	assert.True(t, readAdditionalACSURLs(map[string]interface{}{}, empty).Equal(empty), "empty list kept")
-	assert.True(t, readAdditionalACSURLs(map[string]interface{}{}, types.ListNull(types.StringType)).IsNull(), "absent reads as null")
-	assert.True(t, readAdditionalACSURLs(map[string]interface{}{}, types.ListUnknown(types.StringType)).IsNull(), "unknown resolves to null")
+	assert.True(t, readStringList(map[string]interface{}{}, "additional_acs_urls", empty).Equal(empty), "empty list kept")
+	assert.True(t, readStringList(map[string]interface{}{}, "additional_acs_urls", types.ListNull(types.StringType)).IsNull(), "absent reads as null")
+	assert.True(t, readStringList(map[string]interface{}{}, "additional_acs_urls", types.ListUnknown(types.StringType)).IsNull(), "unknown resolves to null")
+}
+
+// TestBuildProviderConfig_NativeEngine checks that the engine settings are sent
+// exactly when they are configured. Ory resets every setting a save leaves
+// out, so an unset attribute must not be sent, and a native provider with
+// idp_metadata_url must not send an empty raw_idp_metadata_xml.
+func TestBuildProviderConfig_NativeEngine(t *testing.T) {
+	r := &SAMLProviderResource{}
+	list := func(values ...string) types.List {
+		elems := make([]attr.Value, 0, len(values))
+		for _, v := range values {
+			elems = append(elems, types.StringValue(v))
+		}
+		return types.ListValueMust(types.StringType, elems)
+	}
+
+	config := r.buildProviderConfig(&SAMLProviderResourceModel{
+		ProviderID:                       types.StringValue("corp-native"),
+		RawIDPMetadataXML:                types.StringNull(),
+		IDPMetadataURL:                   types.StringValue("https://idp.example.com/saml/metadata"),
+		Engine:                           types.StringValue("native"),
+		Binding:                          types.StringValue("http-post"),
+		SignAuthnRequests:                types.BoolValue(true),
+		ForceAuthn:                       types.BoolValue(false),
+		RequireEncryptedAssertion:        types.BoolValue(true),
+		PolisCompatIgnoreEncryptedNameID: types.BoolValue(true),
+		AllowedNameIDFormats:             list("urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"),
+		AllowedSignatureAlgorithms:       list(),
+		AllowedDigestAlgorithms:          types.ListNull(types.StringType),
+		SPKey:                            types.StringValue("builtin:polis_compat"),
+	})
+
+	assert.NotContains(t, config, "raw_idp_metadata_xml")
+	assert.Equal(t, "https://idp.example.com/saml/metadata", config["idp_metadata_url"])
+	assert.Equal(t, "native", config["engine"])
+	assert.Equal(t, "http-post", config["binding"])
+	assert.Equal(t, true, config["sign_authn_requests"])
+	assert.Equal(t, false, config["force_authn"], "an explicit false is sent")
+	assert.Equal(t, true, config["require_encrypted_assertion"])
+	assert.Equal(t, true, config["polis_compat_ignore_encrypted_name_id"])
+	assert.Equal(t, []string{"urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"}, config["allowed_name_id_formats"])
+	assert.Equal(t, []string{}, config["allowed_signature_algorithms"], "an empty list clears the stored list")
+	assert.NotContains(t, config, "allowed_digest_algorithms")
+	assert.Equal(t, "builtin:polis_compat", config["sp_key"])
+
+	jackson := r.buildProviderConfig(&SAMLProviderResourceModel{
+		ProviderID:        types.StringValue("corp-jackson"),
+		RawIDPMetadataXML: types.StringValue("base64://abc"),
+		Engine:            types.StringValue("jackson"),
+	})
+	assert.Equal(t, "base64://abc", jackson["raw_idp_metadata_xml"])
+	assert.Equal(t, "jackson", jackson["engine"])
+	for _, key := range []string{"binding", "sign_authn_requests", "force_authn", "require_encrypted_assertion",
+		"polis_compat_ignore_encrypted_name_id", "allowed_name_id_formats", "allowed_signature_algorithms",
+		"allowed_digest_algorithms", "idp_metadata_url", "sp_key"} {
+		assert.NotContains(t, jackson, key)
+	}
 }

@@ -1,0 +1,16 @@
+resource "ory_project" "saml" {
+  name        = "[[ .Name ]]"
+  environment = "prod"
+}
+
+resource "ory_project_config" "saml" {
+  project_id                        = ory_project.saml.id
+  preview_enable_native_saml_engine = true
+}
+
+resource "ory_saml_provider" "test" {
+  project_id  = ory_project_config.saml.project_id
+  provider_id = "test-saml-native"
+  label       = "Test SAML native engine"
+[[ .Settings ]]
+}

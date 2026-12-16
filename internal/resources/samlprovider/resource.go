@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -30,6 +31,7 @@ var (
 	_ resource.ResourceWithConfigure      = &SAMLProviderResource{}
 	_ resource.ResourceWithImportState    = &SAMLProviderResource{}
 	_ resource.ResourceWithValidateConfig = &SAMLProviderResource{}
+	_ resource.ResourceWithModifyPlan     = &SAMLProviderResource{}
 )
 
 // projectMutexes serializes Create, Update, and Delete operations per project.
@@ -67,6 +69,51 @@ type SAMLProviderResourceModel struct {
 	SPEntityID                types.String `tfsdk:"sp_entity_id"`
 	AdditionalACSURLs         types.List   `tfsdk:"additional_acs_urls"`
 	PolisRouteKind            types.String `tfsdk:"polis_route_kind"`
+
+	// Native engine settings.
+	Engine                           types.String `tfsdk:"engine"`
+	Binding                          types.String `tfsdk:"binding"`
+	SignAuthnRequests                types.Bool   `tfsdk:"sign_authn_requests"`
+	ForceAuthn                       types.Bool   `tfsdk:"force_authn"`
+	RequireEncryptedAssertion        types.Bool   `tfsdk:"require_encrypted_assertion"`
+	PolisCompatIgnoreEncryptedNameID types.Bool   `tfsdk:"polis_compat_ignore_encrypted_name_id"`
+	AllowedNameIDFormats             types.List   `tfsdk:"allowed_name_id_formats"`
+	AllowedSignatureAlgorithms       types.List   `tfsdk:"allowed_signature_algorithms"`
+	AllowedDigestAlgorithms          types.List   `tfsdk:"allowed_digest_algorithms"`
+	IDPMetadataURL                   types.String `tfsdk:"idp_metadata_url"`
+	SPKey                            types.String `tfsdk:"sp_key"`
+}
+
+const (
+	engineJackson = "jackson"
+	engineNative  = "native"
+)
+
+// nativeOnlyAttributes returns the configured attributes that only the native
+// engine supports. The API accepts them on the jackson engine with HTTP 200
+// but drops them, so every plan would show them as a change.
+func nativeOnlyAttributes(m *SAMLProviderResourceModel) []string {
+	var names []string
+	for _, a := range []struct {
+		name  string
+		value attr.Value
+	}{
+		{"binding", m.Binding},
+		{"sign_authn_requests", m.SignAuthnRequests},
+		{"force_authn", m.ForceAuthn},
+		{"require_encrypted_assertion", m.RequireEncryptedAssertion},
+		{"polis_compat_ignore_encrypted_name_id", m.PolisCompatIgnoreEncryptedNameID},
+		{"allowed_name_id_formats", m.AllowedNameIDFormats},
+		{"allowed_signature_algorithms", m.AllowedSignatureAlgorithms},
+		{"allowed_digest_algorithms", m.AllowedDigestAlgorithms},
+		{"idp_metadata_url", m.IDPMetadataURL},
+		{"sp_key", m.SPKey},
+	} {
+		if !a.value.IsNull() && !a.value.IsUnknown() {
+			names = append(names, a.name)
+		}
+	}
+	return names
 }
 
 func (r *SAMLProviderResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -112,8 +159,8 @@ func (r *SAMLProviderResource) Schema(ctx context.Context, req resource.SchemaRe
 				},
 			},
 			"raw_idp_metadata_xml": schema.StringAttribute{
-				Description: "SAML IDP metadata XML. Accepts a URL (http/https) or a base64-encoded XML prefixed with `base64://`. This is required by the SAML identity provider to establish trust.",
-				Required:    true,
+				Description: "SAML IDP metadata XML. Accepts a URL (http/https) or a base64-encoded XML prefixed with `base64://`. The provider needs it to establish trust with the identity provider. Required unless `engine` is `native` and `idp_metadata_url` is set.",
+				Optional:    true,
 				Validators: []validator.String{
 					stringvalidator.RegexMatches(mapperURLRegex, "must start with base64://, http://, or https://"),
 				},
@@ -160,6 +207,80 @@ func (r *SAMLProviderResource) Schema(ctx context.Context, req resource.SchemaRe
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"engine": schema.StringAttribute{
+				Description: "SAML engine that serves the provider: `jackson`, the default, which is Ory Polis, or `native`, the native Ory Kratos SAML engine. The native engine needs `preview_enable_native_saml_engine` set to true in the project's `ory_project_config`. Attributes described as native engine only need `native`.",
+				Optional:    true,
+				Computed:    true,
+				Default:     stringdefault.StaticString(engineJackson),
+				Validators: []validator.String{
+					stringvalidator.OneOf(engineJackson, engineNative),
+				},
+			},
+			"binding": schema.StringAttribute{
+				Description: "SAML binding that sends authentication requests to the IdP: `http-post` or `http-redirect`. Without a value, the native engine uses HTTP-Redirect when the IdP metadata lists it, and HTTP-POST otherwise. Native engine only.",
+				Optional:    true,
+				Validators: []validator.String{
+					stringvalidator.OneOf("http-post", "http-redirect"),
+				},
+			},
+			"sign_authn_requests": schema.BoolAttribute{
+				Description: "Sign the SAML authentication requests sent to the IdP. Defaults to false. Native engine only.",
+				Optional:    true,
+			},
+			"force_authn": schema.BoolAttribute{
+				Description: "Ask the IdP to authenticate the user again, even if the user has a session at the IdP. Applies to logins that Ory starts, not to IdP-initiated logins. Defaults to false. Native engine only.",
+				Optional:    true,
+			},
+			"require_encrypted_assertion": schema.BoolAttribute{
+				Description: "Reject SAML responses whose assertion is not encrypted. Defaults to false. Native engine only.",
+				Optional:    true,
+			},
+			"polis_compat_ignore_encrypted_name_id": schema.BoolAttribute{
+				Description: "Leave an encrypted NameID unread and identify the user by the `id` attribute, the `nameidentifier` attribute or the email address, as Ory Polis does. Set it for a provider moved from Ory Polis whose IdP encrypts the NameID, so that its users keep their identities. Defaults to false. Native engine only.",
+				Optional:    true,
+			},
+			"allowed_name_id_formats": schema.ListAttribute{
+				Description: "NameID formats that the provider accepts from the IdP, such as `urn:oasis:names:tc:SAML:2.0:nameid-format:persistent`. Without a value or with an empty list, the engine defaults apply: persistent, emailAddress and unspecified. Native engine only.",
+				Optional:    true,
+				ElementType: types.StringType,
+			},
+			"allowed_signature_algorithms": schema.ListAttribute{
+				Description: "Signature algorithms that the provider accepts for signed SAML messages: `http://www.w3.org/2001/04/xmldsig-more#rsa-sha256`, `http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256` or `http://www.w3.org/2000/09/xmldsig#rsa-sha1`. Without a value or with an empty list, every supported algorithm is accepted. Native engine only.",
+				Optional:    true,
+				ElementType: types.StringType,
+				Validators: []validator.List{
+					listvalidator.ValueStringsAre(stringvalidator.OneOf(
+						"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+						"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256",
+						"http://www.w3.org/2000/09/xmldsig#rsa-sha1",
+					)),
+				},
+			},
+			"allowed_digest_algorithms": schema.ListAttribute{
+				Description: "Digest algorithms that the provider accepts for signed SAML messages: `http://www.w3.org/2001/04/xmlenc#sha256` or `http://www.w3.org/2000/09/xmldsig#sha1`. Without a value or with an empty list, every supported algorithm is accepted. Native engine only.",
+				Optional:    true,
+				ElementType: types.StringType,
+				Validators: []validator.List{
+					listvalidator.ValueStringsAre(stringvalidator.OneOf(
+						"http://www.w3.org/2001/04/xmlenc#sha256",
+						"http://www.w3.org/2000/09/xmldsig#sha1",
+					)),
+				},
+			},
+			"idp_metadata_url": schema.StringAttribute{
+				Description: "HTTPS URL of the IdP's SAML metadata. Ory Kratos fetches and refreshes it, so the IdP can rotate its signing certificate without a configuration change. Set it instead of `raw_idp_metadata_xml`. Ory checks that the host resolves when it saves the provider. Native engine only.",
+				Optional:    true,
+				Validators: []validator.String{
+					stringvalidator.RegexMatches(httpsURLRegex, "must be an https:// URL"),
+				},
+			},
+			"sp_key": schema.StringAttribute{
+				Description: "Key pair that the provider signs authentication requests with and decrypts assertions with. Without a value, the provider uses the project's key pair. `builtin:polis_compat` selects the Ory Polis key pair, for an IdP that is set up with the Ory Polis certificate, such as a provider moved from Ory Polis. Native engine only.",
+				Optional:    true,
+				Validators: []validator.String{
+					stringvalidator.OneOf("builtin:polis_compat"),
+				},
+			},
 		},
 	}
 }
@@ -204,6 +325,67 @@ func (r *SAMLProviderResource) ValidateConfig(ctx context.Context, req resource.
 	rejectEmpty("organization_id", config.OrganizationID)
 	rejectEmpty("audience_override_base_url", config.AudienceOverrideBaseURL)
 	rejectEmpty("proxy_saml_audience_override", config.ProxySAMLAudienceOverride)
+
+	// The checks below mirror the API's engine rules and need a known engine.
+	// An unset engine is jackson, the default.
+	if config.Engine.IsUnknown() {
+		return
+	}
+	if config.Engine.ValueString() != engineNative {
+		for _, name := range nativeOnlyAttributes(&config) {
+			resp.Diagnostics.AddAttributeError(
+				path.Root(name),
+				"Attribute Needs the Native Engine",
+				fmt.Sprintf("%s is only supported by the native SAML engine. Set engine to \"native\" or remove %s.", name, name),
+			)
+		}
+		if config.RawIDPMetadataXML.IsNull() {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("raw_idp_metadata_xml"),
+				"Missing Attribute",
+				"raw_idp_metadata_xml is required unless engine is \"native\" and idp_metadata_url is set.",
+			)
+		}
+		return
+	}
+	if !config.RawIDPMetadataXML.IsUnknown() && !config.IDPMetadataURL.IsUnknown() &&
+		config.RawIDPMetadataXML.IsNull() == config.IDPMetadataURL.IsNull() {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("idp_metadata_url"),
+			"Invalid Attribute Combination",
+			"A provider on the native engine needs exactly one of raw_idp_metadata_xml or idp_metadata_url.",
+		)
+	}
+	if !config.AdditionalACSURLs.IsNull() && !config.AdditionalACSURLs.IsUnknown() && len(config.AdditionalACSURLs.Elements()) > 0 {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("additional_acs_urls"),
+			"Attribute Needs the Jackson Engine",
+			"additional_acs_urls is only supported by the jackson engine. Remove it or set it to an empty list.",
+		)
+	}
+}
+
+// ModifyPlan marks the values that Ory recomputes on an engine change as
+// unknown. A move to the jackson engine creates the provider's SAML connection
+// and its ACS URL route, and a move to the native engine removes the
+// connection's additional ACS URLs. Without this, the prior state values
+// planned by UseStateForUnknown would not match the values after the apply.
+func (r *SAMLProviderResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var planned, prior types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("engine"), &planned)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("engine"), &prior)...)
+	if resp.Diagnostics.HasError() || planned.Equal(prior) {
+		return
+	}
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("polis_route_kind"), types.StringUnknown())...)
+	var configured types.List
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("additional_acs_urls"), &configured)...)
+	if configured.IsNull() {
+		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("additional_acs_urls"), types.ListUnknown(types.StringType))...)
+	}
 }
 
 // defaultMapperURL returns the default Jsonnet mapper. Ory's SAML backend
@@ -213,10 +395,12 @@ const defaultMapperURL = "base64://bG9jYWwgY2xhaW1zID0gc3RkLmV4dFZhcignY2xhaW1zJ
 
 func (r *SAMLProviderResource) buildProviderConfig(plan *SAMLProviderResourceModel) map[string]interface{} {
 	config := map[string]interface{}{
-		"id":                   plan.ProviderID.ValueString(),
-		"raw_idp_metadata_xml": plan.RawIDPMetadataXML.ValueString(),
+		"id": plan.ProviderID.ValueString(),
 	}
 
+	if !plan.RawIDPMetadataXML.IsNull() && !plan.RawIDPMetadataXML.IsUnknown() && plan.RawIDPMetadataXML.ValueString() != "" {
+		config["raw_idp_metadata_xml"] = plan.RawIDPMetadataXML.ValueString()
+	}
 	if !plan.Label.IsNull() && !plan.Label.IsUnknown() && plan.Label.ValueString() != "" {
 		config["label"] = plan.Label.ValueString()
 	}
@@ -243,24 +427,83 @@ func (r *SAMLProviderResource) buildProviderConfig(plan *SAMLProviderResourceMod
 	if !plan.SPEntityID.IsNull() && !plan.SPEntityID.IsUnknown() && plan.SPEntityID.ValueString() != "" {
 		config["sp_entity_id"] = plan.SPEntityID.ValueString()
 	}
-	if !plan.AdditionalACSURLs.IsNull() && !plan.AdditionalACSURLs.IsUnknown() {
-		urls := make([]string, 0, len(plan.AdditionalACSURLs.Elements()))
-		for _, e := range plan.AdditionalACSURLs.Elements() {
-			if s, ok := e.(types.String); ok {
-				urls = append(urls, s.ValueString())
-			}
-		}
+	if urls, ok := listStrings(plan.AdditionalACSURLs); ok {
 		config["additional_acs_urls"] = urls
+	}
+
+	// Every save replaces the whole provider entry, and Ory resets each engine
+	// setting that the entry leaves out, so only configured values are sent.
+	for key, v := range map[string]types.String{
+		"engine":           plan.Engine,
+		"binding":          plan.Binding,
+		"idp_metadata_url": plan.IDPMetadataURL,
+		"sp_key":           plan.SPKey,
+	} {
+		if !v.IsNull() && !v.IsUnknown() {
+			config[key] = v.ValueString()
+		}
+	}
+	for key, v := range map[string]types.Bool{
+		"sign_authn_requests":                   plan.SignAuthnRequests,
+		"force_authn":                           plan.ForceAuthn,
+		"require_encrypted_assertion":           plan.RequireEncryptedAssertion,
+		"polis_compat_ignore_encrypted_name_id": plan.PolisCompatIgnoreEncryptedNameID,
+	} {
+		if !v.IsNull() && !v.IsUnknown() {
+			config[key] = v.ValueBool()
+		}
+	}
+	for key, v := range map[string]types.List{
+		"allowed_name_id_formats":      plan.AllowedNameIDFormats,
+		"allowed_signature_algorithms": plan.AllowedSignatureAlgorithms,
+		"allowed_digest_algorithms":    plan.AllowedDigestAlgorithms,
+	} {
+		if values, ok := listStrings(v); ok {
+			config[key] = values
+		}
 	}
 
 	return config
 }
 
-// readAdditionalACSURLs maps the provider entry's additional_acs_urls to
-// state. The API prunes an empty list, so a missing key keeps a known empty
-// prior value and reads as null otherwise.
-func readAdditionalACSURLs(provider map[string]interface{}, prior types.List) types.List {
-	if raw, ok := provider["additional_acs_urls"].([]interface{}); ok && len(raw) > 0 {
+// listStrings returns the elements of a known list. It reports false for a
+// null or unknown list.
+func listStrings(l types.List) ([]string, bool) {
+	if l.IsNull() || l.IsUnknown() {
+		return nil, false
+	}
+	values := make([]string, 0, len(l.Elements()))
+	for _, e := range l.Elements() {
+		if s, ok := e.(types.String); ok {
+			values = append(values, s.ValueString())
+		}
+	}
+	return values, true
+}
+
+// readString maps a string key of the provider entry to state. A missing or
+// empty key reads as null.
+func readString(provider map[string]interface{}, key string) types.String {
+	if v, ok := provider[key].(string); ok && v != "" {
+		return types.StringValue(v)
+	}
+	return types.StringNull()
+}
+
+// readBool maps a bool key of the provider entry to state. The native engine
+// settings keep an explicit false, so only a missing key reads as null.
+func readBool(provider map[string]interface{}, key string) types.Bool {
+	if v, ok := provider[key].(bool); ok {
+		return types.BoolValue(v)
+	}
+	return types.BoolNull()
+}
+
+// readStringList maps a list key of the provider entry to state. The API
+// prunes an empty list, so a missing key keeps a known empty prior value and
+// reads as null otherwise.
+func readStringList(provider map[string]interface{}, key string, prior types.List) types.List {
+	if raw, ok := provider[key].([]interface{}); ok && len(raw) > 0 {
 		values := make([]attr.Value, 0, len(raw))
 		for _, v := range raw {
 			if s, ok := v.(string); ok {
@@ -306,7 +549,7 @@ func (r *SAMLProviderResource) setComputedAttributes(ctx context.Context, projec
 	} else {
 		model.SPEntityID = types.StringNull()
 	}
-	model.AdditionalACSURLs = readAdditionalACSURLs(provider, model.AdditionalACSURLs)
+	model.AdditionalACSURLs = readStringList(provider, "additional_acs_urls", model.AdditionalACSURLs)
 	if model.PolisRouteKind.IsNull() || model.PolisRouteKind.IsUnknown() {
 		model.PolisRouteKind = r.readPolisRouteKind(ctx, projectID, model.ProviderID.ValueString(), diags)
 	}
@@ -645,8 +888,30 @@ func (r *SAMLProviderResource) Read(ctx context.Context, req resource.ReadReques
 
 	state.IdPInitiatedLoginEnabled = readIdPInitiatedLoginEnabled(provider, state.IdPInitiatedLoginEnabled)
 
+	// The API reports an explicit jackson engine as a missing key.
+	priorEngine := state.Engine
+	state.Engine = readString(provider, "engine")
+	if state.Engine.IsNull() {
+		state.Engine = types.StringValue(engineJackson)
+	}
+	state.Binding = readString(provider, "binding")
+	state.SignAuthnRequests = readBool(provider, "sign_authn_requests")
+	state.ForceAuthn = readBool(provider, "force_authn")
+	state.RequireEncryptedAssertion = readBool(provider, "require_encrypted_assertion")
+	state.PolisCompatIgnoreEncryptedNameID = readBool(provider, "polis_compat_ignore_encrypted_name_id")
+	state.AllowedNameIDFormats = readStringList(provider, "allowed_name_id_formats", state.AllowedNameIDFormats)
+	state.AllowedSignatureAlgorithms = readStringList(provider, "allowed_signature_algorithms", state.AllowedSignatureAlgorithms)
+	state.AllowedDigestAlgorithms = readStringList(provider, "allowed_digest_algorithms", state.AllowedDigestAlgorithms)
+	state.IDPMetadataURL = readString(provider, "idp_metadata_url")
+	state.SPKey = readString(provider, "sp_key")
+
 	state.ID = types.StringValue(providerID)
 	state.ProjectID = types.StringValue(projectID)
+	// An engine change outside Terraform can move the ACS URL route, so the
+	// route is read again instead of kept from state.
+	if !state.Engine.Equal(priorEngine) {
+		state.PolisRouteKind = types.StringNull()
+	}
 	r.setComputedAttributes(ctx, projectID, &state, provider, &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
