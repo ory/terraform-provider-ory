@@ -19,6 +19,10 @@ import (
 // metadata values. The Ory API rejects any other prefix with a 400 error.
 var mapperURLRegex = regexp.MustCompile(`^(base64://|https?://)`)
 
+// httpsURLRegex matches the idp_metadata_url values the API accepts. It
+// rejects any scheme other than https with a 400 error.
+var httpsURLRegex = regexp.MustCompile(`^https://\S+$`)
+
 // apiErrorDetail extracts the API response body from an Ory client-go error.
 // GenericOpenAPIError.Error() returns only the HTTP status — the JSON body
 // (which carries the actual server-side reason) is on .Body().
