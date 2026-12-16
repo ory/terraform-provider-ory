@@ -1141,5 +1141,9 @@ func simpleSchemaAttributes() map[string]schema.Attribute {
 				stringvalidator.OneOf("any", "email", "sms"),
 			},
 		},
+		"selfservice_methods_passkey_config_aal2": schema.StringAttribute{
+			Description: "When a passkey satisfies AAL2: never or if_user_verified.",
+			Optional:    true,
+		},
 	}
 }

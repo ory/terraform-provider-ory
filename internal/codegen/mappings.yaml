@@ -1763,3 +1763,11 @@ attributes:
     description: "Which addresses receive the one-time codes for MFA: `any`, the default, `email`, or `sms`. To set `selfservice_methods_code_passwordless_enabled` and `selfservice_methods_code_mfa_enabled` both to true, set this attribute and `selfservice_methods_code_passwordless_via` to `email` and `sms`, in either order."
     validators:
       one_of: ["any", "email", "sms"]
+
+  # --- Auto-discovered entries (review names/descriptions before merging) ---
+  - name: selfservice_methods_passkey_config_aal2
+    go_field: SelfserviceMethodsPasskeyConfigAal2
+    type: string
+    openapi_property: kratos_selfservice_methods_passkey_config_aal2
+    description: "When a passkey satisfies AAL2: never or if_user_verified."
+

@@ -450,6 +450,9 @@ type ProjectConfigResourceModel struct {
 	// Added from spec v1.22.101
 	SelfserviceMethodsCodePasswordlessVia types.String `tfsdk:"selfservice_methods_code_passwordless_via"`
 	SelfserviceMethodsCodeMFAVia          types.String `tfsdk:"selfservice_methods_code_mfa_via"`
+
+	// Auto-discovered (review naming before release)
+	SelfserviceMethodsPasskeyConfigAal2 types.String `tfsdk:"selfservice_methods_passkey_config_aal2"`
 }
 
 // --- Nested model types for session tokenizer templates and courier HTTP ---
