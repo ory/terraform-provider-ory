@@ -55,7 +55,7 @@ const (
 
 const (
 	// DefaultConsoleAPIURL is the default Ory Console API URL.
-	DefaultConsoleAPIURL = "https://api.console.ory.sh"
+	DefaultConsoleAPIURL = "https://api.console.ory.com"
 	// DefaultProjectAPIURL is the default Ory Project API URL template.
 	// The %s placeholder is replaced with the project slug.
 	DefaultProjectAPIURL = "https://%s.projects.oryapis.com"
@@ -427,7 +427,7 @@ func (c OryClientConfig) Equal(other OryClientConfig) bool {
 
 // OryClient wraps the Ory SDK clients.
 // Ory Network uses two different APIs:
-// 1. Console API (api.console.ory.sh) - for projects, workspaces, organizations
+// 1. Console API (api.console.ory.com) - for projects, workspaces, organizations
 // 2. Project API ({slug}.projects.oryapis.com) - for identities, OAuth2 clients
 type OryClient struct {
 	config OryClientConfig

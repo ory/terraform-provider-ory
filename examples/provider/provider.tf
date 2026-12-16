@@ -51,7 +51,7 @@ provider "ory" {
 # OPTION 3: Custom API Endpoints
 # =============================================================================
 # Use console_api_url and project_api_url for self-hosted or custom setups.
-# Defaults: console_api_url = "https://api.console.ory.sh"
+# Defaults: console_api_url = "https://api.console.ory.com"
 #           project_api_url = "https://%s.projects.oryapis.com"
 #
 

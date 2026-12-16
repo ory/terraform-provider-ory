@@ -206,8 +206,8 @@ When importing existing resources, ensure you have the appropriate credentials c
 				ElementType:         types.StringType,
 			},
 			"console_api_url": schema.StringAttribute{
-				Description:         "Override the console API URL (default: https://api.console.ory.sh). Mainly for testing.",
-				MarkdownDescription: "Override the console API URL (default: `https://api.console.ory.sh`). Mainly for testing.",
+				Description:         "Override the console API URL (default: https://api.console.ory.com). Mainly for testing.",
+				MarkdownDescription: "Override the console API URL (default: `https://api.console.ory.com`). Mainly for testing.",
 				Optional:            true,
 			},
 			"project_api_url": schema.StringAttribute{

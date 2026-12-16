@@ -30,7 +30,7 @@ touching the live project.
 
   ```bash
   curl -sH "Authorization: Bearer $ORY_WORKSPACE_API_KEY" \
-    "${ORY_CONSOLE_API_URL:-https://api.console.ory.sh}/workspaces/$ORY_WORKSPACE_ID/projects" \
+    "${ORY_CONSOLE_API_URL:-https://api.console.ory.com}/workspaces/$ORY_WORKSPACE_ID/projects" \
     | jq -r '.projects[] | "\(.id)  \(.slug)  \(.name)"'
   ```
 
@@ -53,7 +53,7 @@ export ORY_PROJECT_SLUG=<project-slug>
 
 Non-default environments (e.g. staging) also need endpoint overrides, both for
 the script and the provider block: `ORY_CONSOLE_API_URL` (default
-`https://api.console.ory.sh`) and `ORY_PROJECT_API_URL` (a printf template,
+`https://api.console.ory.com`) and `ORY_PROJECT_API_URL` (a printf template,
 default `https://%s.projects.oryapis.com`).
 
 ## Workflow
@@ -223,7 +223,7 @@ re-plan. Typical causes are listed under Troubleshooting.
 
 ## Resource reference
 
-Console API = `https://api.console.ory.sh` with the workspace API key.
+Console API = `https://api.console.ory.com` with the workspace API key.
 Project API = `https://{slug}.projects.oryapis.com` with the project API key.
 
 | Resource | Discover via | Import ID |

@@ -550,13 +550,13 @@ func TestRequestRoute(t *testing.T) {
 		},
 		{ //nolint:gosec // G101 false positive - the fake userinfo is the point of this case
 			name: "userinfo is dropped with the rest of the authority",
-			raw:  "https://user:secret@api.console.ory.sh/projects/123",
-			want: "https://api.console.ory.sh/projects/123",
+			raw:  "https://user:secret@api.console.ory.com/projects/123",
+			want: "https://api.console.ory.com/projects/123",
 		},
 		{
 			name: "a plain route is unchanged",
-			raw:  "https://api.console.ory.sh/projects",
-			want: "https://api.console.ory.sh/projects",
+			raw:  "https://api.console.ory.com/projects",
+			want: "https://api.console.ory.com/projects",
 		},
 	}
 
