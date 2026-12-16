@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 	"testing"
@@ -1519,9 +1520,13 @@ func TestAccProjectConfigResource_ketoNamespaceConfigurationFreshProject(t *test
 }
 
 // TestAccProjectConfigResource_passkeyConfig covers the passkey ceremony
-// settings and the restricted origins list added in spec v1.22.81: create,
-// update to the other enum variants, and import, with the selected-field
-// import verifying the exact values the API reports back.
+// settings and the restricted origins list added in spec v1.22.81, and the
+// AAL2 setting added in spec v1.22.103: create, update to the other enum
+// variants, and import, with the selected-field import verifying the exact
+// values the API reports back. Ory rejects aal2 "if_user_verified" while user
+// verification is "discouraged". Destroy leaves the config on the shared
+// project, so the last apply sets aal2 back to "never", the default, which
+// accepts every user verification value.
 func TestAccProjectConfigResource_passkeyConfig(t *testing.T) {
 	const newAttrs = "selfservice_methods_passkey_config_attestation_preference," +
 		"selfservice_methods_passkey_config_authenticator_selection_attachment," +
@@ -1529,21 +1534,26 @@ func TestAccProjectConfigResource_passkeyConfig(t *testing.T) {
 		"selfservice_methods_passkey_config_authenticator_selection_user_verification," +
 		"selfservice_methods_passkey_config_timeouts_login," +
 		"selfservice_methods_passkey_config_timeouts_registration," +
+		"selfservice_methods_passkey_config_aal2," +
 		"security_restricted_origins"
+	first := map[string]string{
+		"Attestation":         "direct",
+		"Attachment":          "platform",
+		"ResidentKey":         "preferred",
+		"UserVerification":    "required",
+		"LoginTimeout":        "60s",
+		"RegistrationTimeout": "5m",
+		"AAL2":                "if_user_verified",
+		"RestrictedOrigins":   `["https://embed.example.com"]`,
+	}
+	rejected := maps.Clone(first)
+	rejected["UserVerification"] = "discouraged"
 	acctest.RunTest(t, resource.TestCase{
 		PreCheck:                 func() { acctest.AccPreCheck(t) },
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
 		Steps: []resource.TestStep{
 			{
-				Config: acctest.LoadTestConfig(t, "testdata/passkey_config.tf.tmpl", map[string]string{
-					"Attestation":         "direct",
-					"Attachment":          "platform",
-					"ResidentKey":         "preferred",
-					"UserVerification":    "required",
-					"LoginTimeout":        "60s",
-					"RegistrationTimeout": "5m",
-					"RestrictedOrigins":   `["https://embed.example.com"]`,
-				}),
+				Config: acctest.LoadTestConfig(t, "testdata/passkey_config.tf.tmpl", first),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_attestation_preference", "direct"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_authenticator_selection_attachment", "platform"),
@@ -1551,9 +1561,14 @@ func TestAccProjectConfigResource_passkeyConfig(t *testing.T) {
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_authenticator_selection_user_verification", "required"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_timeouts_login", "60s"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_timeouts_registration", "5m"),
+					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_aal2", "if_user_verified"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "security_restricted_origins.#", "1"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "security_restricted_origins.0", "https://embed.example.com"),
 				),
+			},
+			{
+				Config:      acctest.LoadTestConfig(t, "testdata/passkey_config.tf.tmpl", rejected),
+				ExpectError: regexp.MustCompile(`passkey/config/authenticator_selection/user_verification`),
 			},
 			{
 				Config: acctest.LoadTestConfig(t, "testdata/passkey_config.tf.tmpl", map[string]string{
@@ -1563,6 +1578,7 @@ func TestAccProjectConfigResource_passkeyConfig(t *testing.T) {
 					"UserVerification":    "discouraged",
 					"LoginTimeout":        "2m",
 					"RegistrationTimeout": "90s",
+					"AAL2":                "never",
 					"RestrictedOrigins":   `["https://embed.example.com", "https://widget.example.org"]`,
 				}),
 				Check: resource.ComposeAggregateTestCheckFunc(
@@ -1572,6 +1588,7 @@ func TestAccProjectConfigResource_passkeyConfig(t *testing.T) {
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_authenticator_selection_user_verification", "discouraged"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_timeouts_login", "2m"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_timeouts_registration", "90s"),
+					resource.TestCheckResourceAttr("ory_project_config.test", "selfservice_methods_passkey_config_aal2", "never"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "security_restricted_origins.#", "2"),
 					resource.TestCheckResourceAttr("ory_project_config.test", "security_restricted_origins.1", "https://widget.example.org"),
 				),
@@ -1590,6 +1607,7 @@ func TestAccProjectConfigResource_passkeyConfig(t *testing.T) {
 					"selfservice_methods_passkey_config_authenticator_selection_user_verification",
 					"selfservice_methods_passkey_config_timeouts_login",
 					"selfservice_methods_passkey_config_timeouts_registration",
+					"selfservice_methods_passkey_config_aal2",
 					"security_restricted_origins",
 					"cors_enabled",
 					"smtp_connection_uri",

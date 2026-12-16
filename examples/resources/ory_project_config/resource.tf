@@ -62,12 +62,13 @@ resource "ory_project_config" "secure" {
   selfservice_methods_profile_enabled              = true # Allow users to update profile traits via settings flow
 
   # Passkey Ceremony Configuration
-  selfservice_methods_passkey_config_attestation_preference                    = "none"      # none, indirect, direct, or enterprise
-  selfservice_methods_passkey_config_authenticator_selection_attachment        = "platform"  # platform or cross-platform; omit to allow both
-  selfservice_methods_passkey_config_authenticator_selection_resident_key      = "required"  # required, preferred, or discouraged
-  selfservice_methods_passkey_config_authenticator_selection_user_verification = "preferred" # required, preferred, or discouraged
-  selfservice_methods_passkey_config_timeouts_login                            = "2m"        # Go duration
-  selfservice_methods_passkey_config_timeouts_registration                     = "5m"        # Go duration
+  selfservice_methods_passkey_config_attestation_preference                    = "none"             # none, indirect, direct, or enterprise
+  selfservice_methods_passkey_config_authenticator_selection_attachment        = "platform"         # platform or cross-platform; omit to allow both
+  selfservice_methods_passkey_config_authenticator_selection_resident_key      = "required"         # required, preferred, or discouraged
+  selfservice_methods_passkey_config_authenticator_selection_user_verification = "preferred"        # required, preferred, or discouraged
+  selfservice_methods_passkey_config_timeouts_login                            = "2m"               # Go duration
+  selfservice_methods_passkey_config_timeouts_registration                     = "5m"               # Go duration
+  selfservice_methods_passkey_config_aal2                                      = "if_user_verified" # never or if_user_verified
 
   # Code Method Configuration
   selfservice_methods_code_config_lifespan                            = "15m0s"  # How long a code remains valid

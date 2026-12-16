@@ -182,6 +182,7 @@ func simpleStringPatchEntries(plan *ProjectConfigResourceModel) []StringPatchEnt
 		{&plan.OAuth2ClientIDMetadataDocumentMode, "/services/oauth2/config/oauth2/client_id_metadata_document/mode"},
 		{&plan.SelfserviceMethodsCodePasswordlessVia, "/services/identity/config/selfservice/methods/code/passwordless_via"},
 		{&plan.SelfserviceMethodsCodeMFAVia, "/services/identity/config/selfservice/methods/code/mfa_via"},
+		{&plan.SelfserviceMethodsPasskeyConfigAAL2, "/services/identity/config/selfservice/methods/passkey/config/aal2"},
 	}
 }
 

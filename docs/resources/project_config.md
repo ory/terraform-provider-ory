@@ -95,12 +95,13 @@ resource "ory_project_config" "secure" {
   selfservice_methods_profile_enabled              = true # Allow users to update profile traits via settings flow
 
   # Passkey Ceremony Configuration
-  selfservice_methods_passkey_config_attestation_preference                    = "none"      # none, indirect, direct, or enterprise
-  selfservice_methods_passkey_config_authenticator_selection_attachment        = "platform"  # platform or cross-platform; omit to allow both
-  selfservice_methods_passkey_config_authenticator_selection_resident_key      = "required"  # required, preferred, or discouraged
-  selfservice_methods_passkey_config_authenticator_selection_user_verification = "preferred" # required, preferred, or discouraged
-  selfservice_methods_passkey_config_timeouts_login                            = "2m"        # Go duration
-  selfservice_methods_passkey_config_timeouts_registration                     = "5m"        # Go duration
+  selfservice_methods_passkey_config_attestation_preference                    = "none"             # none, indirect, direct, or enterprise
+  selfservice_methods_passkey_config_authenticator_selection_attachment        = "platform"         # platform or cross-platform; omit to allow both
+  selfservice_methods_passkey_config_authenticator_selection_resident_key      = "required"         # required, preferred, or discouraged
+  selfservice_methods_passkey_config_authenticator_selection_user_verification = "preferred"        # required, preferred, or discouraged
+  selfservice_methods_passkey_config_timeouts_login                            = "2m"               # Go duration
+  selfservice_methods_passkey_config_timeouts_registration                     = "5m"               # Go duration
+  selfservice_methods_passkey_config_aal2                                      = "if_user_verified" # never or if_user_verified
 
   # Code Method Configuration
   selfservice_methods_code_config_lifespan                            = "15m0s"  # How long a code remains valid
@@ -711,6 +712,25 @@ resource "ory_project_config" "main" {
 
 The provider sends all four values in one request, so you can turn on both factors and set their channels in one apply. To send codes by SMS, Ory needs an SMS channel: a `courier_channels` entry with the ID `sms`. The API accepts `sms` for either attribute without checking for that channel. For details, see [Choose how each factor sends codes](https://www.ory.com/docs/network/kratos/mfa/mfa-via-sms#code-via) in the Ory documentation.
 
+## Passkeys as a Second Factor
+
+`selfservice_methods_passkey_config_aal2` sets when passkeys reach authenticator assurance level 2 (AAL2):
+
+- `never`, the default, keeps every passkey login at AAL1.
+- `if_user_verified` lets a passkey login reach AAL2 when the authenticator verifies the user with a PIN or biometrics. Passkeys registered with user verification also count as a second factor after another first factor, such as a password.
+
+The API rejects `if_user_verified` while `selfservice_methods_passkey_config_authenticator_selection_user_verification` is `discouraged`. The provider sends both values in one request, so one apply can change both.
+
+```hcl
+resource "ory_project_config" "main" {
+  selfservice_methods_passkey_enabled                                          = true
+  selfservice_methods_passkey_config_authenticator_selection_user_verification = "required"
+  selfservice_methods_passkey_config_aal2                                      = "if_user_verified"
+}
+```
+
+`if_user_verified` also changes what existing users see. If `session_whoami_required_aal` is `highest_available`, a user who signs in with a password and holds a passkey registered with user verification is asked to step up. For details, see [Passkeys and AAL2](https://www.ory.com/docs/network/kratos/passwordless/passkeys#passkeys-and-aal2) in the Ory documentation.
+
 ## Session Tokenizer Templates
 
 `session_tokenizer_templates` configures how Ory converts a session to a JWT for `/sessions/whoami?tokenize_as=<template>`. Each template signs its tokens with the private key in its JWKS. Anyone who can read that JWKS can mint session tokens for any identity in the project.
@@ -1104,6 +1124,7 @@ This resource covers most simple (scalar and list) project configuration propert
 - `selfservice_methods_oidc_config_base_redirect_uri` (String) Base redirect URI for OIDC/social sign-in callbacks.
 - `selfservice_methods_oidc_enable_auto_link_policy` (Boolean) Enable the OIDC auto-link policy. When true, social sign-in providers with auto_link enabled (on ory_social_provider) can automatically link to existing identities that share the same identifier (e.g., email). This is an enterprise-gated feature that Ory must enable for the project (the `use_auto_link` feature flag); without the entitlement, setting this to true is rejected by the API with an HTTP 403 (feature_not_available).
 - `selfservice_methods_oidc_enabled` (Boolean) Enable OIDC (OpenID Connect) social sign-in. Must be enabled for social providers (e.g. Google, GitHub) to work.
+- `selfservice_methods_passkey_config_aal2` (String) When passkeys reach authenticator assurance level 2 (AAL2): `never`, the default, or `if_user_verified`. With `if_user_verified`, a passkey login reaches AAL2 when the authenticator verifies the user with a PIN or biometrics. Passkeys registered with user verification also count as a second factor. A passkey that only confirms presence stays at AAL1. The API rejects `if_user_verified` while `selfservice_methods_passkey_config_authenticator_selection_user_verification` is `discouraged`.
 - `selfservice_methods_passkey_config_attestation_preference` (String) Attestation conveyance preference sent to the authenticator during passkey registration. 'none' (the default) requests no attestation statement, which is what most consumer passkeys support; 'indirect' lets the client decide; 'direct' requests the raw attestation statement; 'enterprise' requests uniquely identifying attestation.
 - `selfservice_methods_passkey_config_authenticator_selection_attachment` (String) Authenticator attachment modality eligible for passkey registration. 'platform' allows built-in authenticators only (Touch ID, Windows Hello); 'cross-platform' allows roaming authenticators only (security keys). Omit the attribute to let users register either type, which is the recommended default for passkeys.
 - `selfservice_methods_passkey_config_authenticator_selection_resident_key` (String) Whether the authenticator must create a client-side discoverable passkey (the WebAuthn residentKey requirement): 'required' (the default), 'preferred', or 'discouraged'.

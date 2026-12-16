@@ -1141,5 +1141,12 @@ func simpleSchemaAttributes() map[string]schema.Attribute {
 				stringvalidator.OneOf("any", "email", "sms"),
 			},
 		},
+		"selfservice_methods_passkey_config_aal2": schema.StringAttribute{
+			Description: "When passkeys reach authenticator assurance level 2 (AAL2): `never`, the default, or `if_user_verified`. With `if_user_verified`, a passkey login reaches AAL2 when the authenticator verifies the user with a PIN or biometrics. Passkeys registered with user verification also count as a second factor. A passkey that only confirms presence stays at AAL1. The API rejects `if_user_verified` while `selfservice_methods_passkey_config_authenticator_selection_user_verification` is `discouraged`.",
+			Optional:    true,
+			Validators: []validator.String{
+				stringvalidator.OneOf("never", "if_user_verified"),
+			},
+		},
 	}
 }

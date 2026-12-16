@@ -637,6 +637,7 @@ func identityStringReadEntries(state *ProjectConfigResourceModel) []StringReadEn
 		{&state.SelfserviceFlowsLoginBruteForceProtectionIPWindow, []string{"selfservice", "flows", "login", "brute_force_protection", "ip", "window"}, false, false, false},
 		{&state.SelfserviceMethodsCodePasswordlessVia, []string{"selfservice", "methods", "code", "passwordless_via"}, false, false, false},
 		{&state.SelfserviceMethodsCodeMFAVia, []string{"selfservice", "methods", "code", "mfa_via"}, false, false, false},
+		{&state.SelfserviceMethodsPasskeyConfigAAL2, []string{"selfservice", "methods", "passkey", "config", "aal2"}, false, false, false},
 	}
 }
 
