@@ -8,7 +8,7 @@ Thank you for your interest in contributing to the Ory Terraform Provider!
 
 - [Go](https://golang.org/doc/install) (see version in `go.mod`)
 - [Terraform](https://www.terraform.io/downloads) >= 1.0
-- An [Ory Network](https://console.ory.sh/) account for acceptance testing
+- An [Ory Network](https://console.ory.com/) account for acceptance testing
 
 ### Building
 

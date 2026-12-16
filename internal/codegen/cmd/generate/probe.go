@@ -61,7 +61,7 @@ func probeEnvFromOS() (probeEnv, error) {
 		ProjectID:       os.Getenv("ORY_PROBE_PROJECT_ID"),
 	}
 	if env.ConsoleAPIURL == "" {
-		env.ConsoleAPIURL = "https://api.console.ory.sh"
+		env.ConsoleAPIURL = "https://api.console.ory.com"
 	}
 	if env.WorkspaceAPIKey == "" {
 		return env, fmt.Errorf("ORY_WORKSPACE_API_KEY is required for probing")

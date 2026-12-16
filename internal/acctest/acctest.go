@@ -251,7 +251,7 @@ func GetOryClient() (*client.OryClient, error) {
 
 	consoleURL := os.Getenv("ORY_CONSOLE_API_URL")
 	if consoleURL == "" {
-		consoleURL = "https://api.console.ory.sh"
+		consoleURL = client.DefaultConsoleAPIURL
 	}
 
 	projectURL := os.Getenv("ORY_PROJECT_API_URL")

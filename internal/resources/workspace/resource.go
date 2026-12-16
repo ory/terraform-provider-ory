@@ -49,14 +49,14 @@ Manages an Ory Network workspace.
 Workspaces are organizational units that can contain multiple projects.
 
 ~> **Import-Only Resource:** Workspaces can only be created through the
-[Ory Console](https://console.ory.sh). Use this resource to import existing
+[Ory Console](https://console.ory.com). Use this resource to import existing
 workspaces into Terraform and manage their configuration. The Ory API does
 not support workspace deletion, so destroying this resource will only remove
 it from Terraform state.
 
 ## Usage
 
-1. Create a workspace in the [Ory Console](https://console.ory.sh)
+1. Create a workspace in the [Ory Console](https://console.ory.com)
 2. Get the workspace ID from the URL or API
 3. Import it into Terraform:
 
@@ -126,7 +126,7 @@ func (r *WorkspaceResource) Create(ctx context.Context, req resource.CreateReque
 	// which is only available through the Ory Console
 	resp.Diagnostics.AddError(
 		"Workspace Creation Not Supported",
-		"Workspaces can only be created through the Ory Console (https://console.ory.sh). "+
+		"Workspaces can only be created through the Ory Console (https://console.ory.com). "+
 			"To manage an existing workspace with Terraform, import it using:\n\n"+
 			"  terraform import ory_workspace.<name> <workspace-id>",
 	)

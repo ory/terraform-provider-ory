@@ -14,7 +14,7 @@
 #   ./generate-imports.sh > imports.tf
 #
 # Endpoint overrides (self-explanatory defaults for Ory Network production):
-#   ORY_CONSOLE_API_URL   default https://api.console.ory.sh
+#   ORY_CONSOLE_API_URL   default https://api.console.ory.com
 #   ORY_PROJECT_API_URL   printf template, default https://%s.projects.oryapis.com
 #
 # Import blocks are written to stdout, progress and warnings to stderr.
@@ -24,7 +24,7 @@
 
 set -euo pipefail
 
-CONSOLE_URL="${ORY_CONSOLE_API_URL:-https://api.console.ory.sh}"
+CONSOLE_URL="${ORY_CONSOLE_API_URL:-https://api.console.ory.com}"
 PROJECT_URL_TEMPLATE="${ORY_PROJECT_API_URL:-https://%s.projects.oryapis.com}"
 
 log() { echo "$*" >&2; }

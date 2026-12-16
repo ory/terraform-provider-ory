@@ -14,7 +14,7 @@ A Terraform provider for managing [Ory Network](https://www.ory.sh/) resources u
 
 - [Terraform](https://www.terraform.io/downloads) >= 1.0
 - [Go](https://golang.org/doc/install) (see version in `go.mod`; for building from source)
-- An [Ory Network](https://console.ory.sh/) account
+- An [Ory Network](https://console.ory.com/) account
 
 ## Installation
 

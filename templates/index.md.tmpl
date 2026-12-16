@@ -213,6 +213,8 @@ The provider takes its proxy from the environment for every request it sends. A 
 
 Before a download, the provider resolves the host and refuses a private or loopback address. Without a proxy, it checks the address again when it connects, which guards against DNS rebinding. Through a proxy, the proxy resolves the host and opens that connection, so the second check does not apply. The provider still resolves the host itself, so on a network without public DNS, downloads fail even through a proxy.
 
+~> **Upgrading:** Earlier provider versions sent Console API requests to `api.console.ory.sh` by default. The default is now `api.console.ory.com`. If a firewall rule, a proxy allowlist, or `NO_PROXY` names the earlier host, add `api.console.ory.com` before you upgrade. If `console_api_url` or `ORY_CONSOLE_API_URL` is set to the earlier host, change it to `https://api.console.ory.com`.
+
 ## Import Requirements
 
 When importing existing resources, ensure you have the appropriate credentials configured **before** running `terraform import`.

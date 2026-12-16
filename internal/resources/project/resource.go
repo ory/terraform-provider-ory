@@ -226,7 +226,7 @@ func (r *ProjectResource) Create(ctx context.Context, req resource.CreateRequest
 			resp.Diagnostics.AddError(
 				"Payment Required",
 				"Your Ory Network plan does not allow creating additional projects. "+
-					"Please upgrade your plan at https://console.ory.sh.",
+					"Please upgrade your plan at https://console.ory.com.",
 			)
 			return
 		}

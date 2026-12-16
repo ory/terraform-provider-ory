@@ -8,7 +8,7 @@
 #   ORY_WORKSPACE_ID      - Workspace ID
 #
 # Optional environment variables:
-#   ORY_CONSOLE_API_URL   - Console API URL (default: https://api.console.ory.sh)
+#   ORY_CONSOLE_API_URL   - Console API URL (default: https://api.console.ory.com)
 #   ORY_PROJECT_API_URL   - Project API URL template (default: https://%s.projects.oryapis.com)
 
 SHELL := /bin/bash -o pipefail

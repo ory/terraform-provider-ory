@@ -213,6 +213,8 @@ The provider takes its proxy from the environment for every request it sends. A 
 
 Before a download, the provider resolves the host and refuses a private or loopback address. Without a proxy, it checks the address again when it connects, which guards against DNS rebinding. Through a proxy, the proxy resolves the host and opens that connection, so the second check does not apply. The provider still resolves the host itself, so on a network without public DNS, downloads fail even through a proxy.
 
+~> **Upgrading:** Earlier provider versions sent Console API requests to `api.console.ory.sh` by default. The default is now `api.console.ory.com`. If a firewall rule, a proxy allowlist, or `NO_PROXY` names the earlier host, add `api.console.ory.com` before you upgrade. If `console_api_url` or `ORY_CONSOLE_API_URL` is set to the earlier host, change it to `https://api.console.ory.com`.
+
 ## Import Requirements
 
 When importing existing resources, ensure you have the appropriate credentials configured **before** running `terraform import`.
@@ -223,7 +225,7 @@ When importing existing resources, ensure you have the appropriate credentials c
 ### Optional
 
 - `allowed_project_ids` (List of String) Optional safety guardrail. When set, the provider refuses any project-configuration operation (`ory_project_config`, `ory_action`, `ory_email_template`, `ory_account_experience_translation`, `ory_social_provider`, `ory_saml_provider`, `ory_scim_client`, `ory_identity_schema`, `ory_custom_domain`, `ory_event_stream`, `ory_organization`, `ory_project_api_key`, and `ory_project` create/delete) that targets a project ID not in this list. This bounds the blast radius of a workspace API key so a mis-pointed `project_id` (such as production) cannot be read or changed. When unset, no restriction is applied. Can also be set via the `ORY_ALLOWED_PROJECT_IDS` environment variable as a comma-separated list.
-- `console_api_url` (String) Override the console API URL (default: `https://api.console.ory.sh`). Mainly for testing.
+- `console_api_url` (String) Override the Console API URL (default: `https://api.console.ory.com`). Mainly for testing. Can also be set via the `ORY_CONSOLE_API_URL` environment variable.
 - `max_retries` (Number) How many times a request that the Ory API rejects with `429 Too Many Requests` is retried before the error reaches Terraform (default: `6`, maximum: `20`). The provider backs off exponentially, capped at 30 seconds, waits longer when the `x-ratelimit-reset` header reports a longer window, and adds random jitter so parallel workers do not retry together. At the default the waits come to 61 seconds, which is a floor: the jitter and a longer reported window both raise it. The `429` still reaches Terraform once the retries run out, or when this is set to `0`. Raise it for a very large apply. Can also be set via the `ORY_MAX_RETRIES` environment variable.
 - `project_api_key` (String, Sensitive) Ory Project API Key (`ory_pat_...`). Used for identity and OAuth2 operations. Can also be set via `ORY_PROJECT_API_KEY` environment variable.
 - `project_api_url` (String) Override the project API URL template (default: `https://%s.projects.oryapis.com`).
