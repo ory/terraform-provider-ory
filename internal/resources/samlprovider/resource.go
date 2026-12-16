@@ -889,6 +889,7 @@ func (r *SAMLProviderResource) Read(ctx context.Context, req resource.ReadReques
 	state.IdPInitiatedLoginEnabled = readIdPInitiatedLoginEnabled(provider, state.IdPInitiatedLoginEnabled)
 
 	// The API reports an explicit jackson engine as a missing key.
+	priorEngine := state.Engine
 	state.Engine = readString(provider, "engine")
 	if state.Engine.IsNull() {
 		state.Engine = types.StringValue(engineJackson)
@@ -906,6 +907,11 @@ func (r *SAMLProviderResource) Read(ctx context.Context, req resource.ReadReques
 
 	state.ID = types.StringValue(providerID)
 	state.ProjectID = types.StringValue(projectID)
+	// An engine change outside Terraform can move the ACS URL route, so the
+	// route is read again instead of kept from state.
+	if !state.Engine.Equal(priorEngine) {
+		state.PolisRouteKind = types.StringNull()
+	}
 	r.setComputedAttributes(ctx, projectID, &state, provider, &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
