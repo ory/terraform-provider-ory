@@ -34,6 +34,7 @@ func TestNewOryClient_DefaultURLs(t *testing.T) {
 	// Verify console client servers are configured
 	servers := client.consoleClient.GetConfig().Servers
 	require.NotEmpty(t, servers, "console client should have servers configured")
+	// A literal on purpose: with the constant here, the test passes for any default.
 	assert.Equal(t, "https://api.console.ory.com", servers[0].URL)
 }
 
