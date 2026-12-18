@@ -237,7 +237,7 @@ func (r *RulesHookResource) ValidateConfig(ctx context.Context, req resource.Val
 			resp.Diagnostics.AddAttributeError(at.AtName("action"), "Unsupported Rule Action",
 				fmt.Sprintf("The action require_aal2 is allowed only at login after, not at %s %s.", flow.ValueString(), timing.ValueString()))
 		}
-		if !rule.Reason.IsNull() && !rule.Action.IsUnknown() && action != ruleActionBlock {
+		if !rule.Reason.IsNull() && !rule.Reason.IsUnknown() && !rule.Action.IsUnknown() && action != ruleActionBlock {
 			resp.Diagnostics.AddAttributeError(at.AtName("reason"), "Unexpected Rule Reason",
 				"Only a rule with action block has a reason. Remove reason.")
 		}
@@ -459,7 +459,7 @@ func parseRulesHookImportID(id string) (projectID, flow, timing, authMethod, det
 	case !methodScoped && len(parts) != 3:
 		return "", "", "", "", fmt.Sprintf("The %s %s hook list is not scoped by method, so the ID has no auth_method.\n\n%s", flow, timing, rulesHookImportFormat)
 	}
-	if methodScoped {
+	if len(parts) == 4 {
 		authMethod = parts[3]
 	}
 	return projectID, flow, timing, authMethod, ""

@@ -16,7 +16,8 @@ import (
 
 type testRule struct{ id, condition, action, reason string }
 
-// rulesHookRequest builds a ValidateConfigRequest. An empty string is null.
+// rulesHookRequest builds a ValidateConfigRequest. An empty string is null,
+// and "?" is unknown.
 func rulesHookRequest(t *testing.T, flow, timing, authMethod string, rules ...testRule) resource.ValidateConfigRequest {
 	t.Helper()
 	ctx := context.Background()
@@ -26,8 +27,11 @@ func rulesHookRequest(t *testing.T, flow, timing, authMethod string, rules ...te
 	require.True(t, ok)
 	listType := objType.AttributeTypes["rules"].(tftypes.List)
 	str := func(s string) tftypes.Value {
-		if s == "" {
+		switch s {
+		case "":
 			return tftypes.NewValue(tftypes.String, nil)
+		case "?":
+			return tftypes.NewValue(tftypes.String, tftypes.UnknownValue)
 		}
 		return tftypes.NewValue(tftypes.String, s)
 	}
@@ -69,6 +73,7 @@ func TestRulesHookValidateConfig(t *testing.T) {
 		{"require_aal2 at login before", "login", "before", "", []testRule{stepUp}, []string{"rules[0].action"}},
 		{"require_aal2 at registration after", "registration", "after", "password", []testRule{stepUp}, []string{"rules[0].action"}},
 		{"reason without block", "login", "after", "password", []testRule{{"step-up", "true", "require_aal2", "'x'"}}, []string{"rules[0].reason"}},
+		{"unknown reason waits for its value", "login", "after", "password", []testRule{{"step-up", "true", "require_aal2", "?"}}, nil},
 		{"duplicate rule IDs", "login", "before", "", []testRule{block, block}, []string{"rules[1].id"}},
 	}
 	for _, tc := range cases {

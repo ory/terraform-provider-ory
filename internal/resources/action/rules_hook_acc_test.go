@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
@@ -72,10 +73,27 @@ func removeRulesHook(t *testing.T, hookPath string) {
 	}
 }
 
+// eventually retries check while GetProject converges, with the same window
+// as checkWebhookDestroyed.
+func eventually(check func() error) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		var err error
+		for i := 0; i < 15; i++ {
+			if i > 0 {
+				time.Sleep(2 * time.Second)
+			}
+			if err = check(); err == nil {
+				return nil
+			}
+		}
+		return err
+	}
+}
+
 // rulesHookFirst checks that the rules hook is the first hook at hookPath and
 // that the hook named keep is still there.
 func rulesHookFirst(t *testing.T, hookPath, keep string) resource.TestCheckFunc {
-	return func(*terraform.State) error {
+	return eventually(func() error {
 		names := hookNames(t, hookPath)
 		if len(names) == 0 || names[0] != "rules" {
 			return fmt.Errorf("expected the rules hook first at %s, got %v", hookPath, names)
@@ -84,13 +102,13 @@ func rulesHookFirst(t *testing.T, hookPath, keep string) resource.TestCheckFunc 
 			return fmt.Errorf("expected %s to stay at %s, got %v", keep, hookPath, names)
 		}
 		return nil
-	}
+	})
 }
 
 // rulesHookDestroyed checks that the rules hook is gone from hookPath and that
 // the hook named keep is still there.
 func rulesHookDestroyed(t *testing.T, hookPath, keep string) resource.TestCheckFunc {
-	return func(*terraform.State) error {
+	return eventually(func() error {
 		names := hookNames(t, hookPath)
 		if slices.Contains(names, "rules") {
 			return fmt.Errorf("expected no rules hook at %s, got %v", hookPath, names)
@@ -99,7 +117,7 @@ func rulesHookDestroyed(t *testing.T, hookPath, keep string) resource.TestCheckF
 			return fmt.Errorf("expected %s to stay at %s, got %v", keep, hookPath, names)
 		}
 		return nil
-	}
+	})
 }
 
 // TestAccRulesHookResource_registrationBefore covers a rules hook in a hook
