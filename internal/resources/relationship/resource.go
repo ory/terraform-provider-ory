@@ -300,16 +300,10 @@ func (r *RelationshipResource) Read(ctx context.Context, req resource.ReadReques
 	client := helpers.ResolveProjectClient(r.client, state.ProjectSlug, state.ProjectAPIKey)
 
 	// Query for the specific relationship
-	var subjectID *string
-	if !state.SubjectID.IsNull() && !state.SubjectID.IsUnknown() {
-		s := state.SubjectID.ValueString()
-		subjectID = &s
-	}
-
 	object := state.Object.ValueString()
 	relation := state.Relation.ValueString()
 
-	rels, err := client.GetRelationships(ctx, state.Namespace.ValueString(), &object, &relation, subjectID)
+	rels, err := client.GetRelationships(ctx, state.Namespace.ValueString(), &object, &relation, subjectOf(&state))
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error Reading Relationship",
@@ -356,16 +350,12 @@ func (r *RelationshipResource) Delete(ctx context.Context, req resource.DeleteRe
 	// Derive a request-scoped client, using resource-level credentials if provided
 	client := helpers.ResolveProjectClient(r.client, state.ProjectSlug, state.ProjectAPIKey)
 
-	var subjectID *string
-	if !state.SubjectID.IsNull() && !state.SubjectID.IsUnknown() {
-		s := state.SubjectID.ValueString()
-		subjectID = &s
-	}
-
 	object := state.Object.ValueString()
 	relation := state.Relation.ValueString()
 
-	err := client.DeleteRelationships(ctx, state.Namespace.ValueString(), &object, &relation, subjectID)
+	// Filtered on the subject as well, so that only this relationship is deleted:
+	// without it, the API deletes every relationship on the object and relation.
+	err := client.DeleteRelationships(ctx, state.Namespace.ValueString(), &object, &relation, subjectOf(&state))
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error Deleting Relationship",
@@ -462,6 +452,21 @@ func generateRelationshipID(rel *ory.Relationship) string {
 		subject = fmt.Sprintf("%s:%s#%s", rel.SubjectSet.Namespace, rel.SubjectSet.Object, rel.SubjectSet.Relation)
 	}
 	return fmt.Sprintf("%s:%s#%s@%s", rel.Namespace, rel.Object, rel.Relation, subject)
+}
+
+// subjectOf returns the subject of the relationship in state, so that a query
+// matches that relationship and no other on the same object and relation.
+func subjectOf(state *RelationshipResourceModel) client.RelationshipSubject {
+	if !state.SubjectID.IsNull() && !state.SubjectID.IsUnknown() {
+		id := state.SubjectID.ValueString()
+		return client.RelationshipSubject{ID: &id}
+	}
+
+	return client.RelationshipSubject{Set: &ory.SubjectSet{
+		Namespace: state.SubjectSetNamespace.ValueString(),
+		Object:    state.SubjectSetObject.ValueString(),
+		Relation:  state.SubjectSetRelation.ValueString(),
+	}}
 }
 
 // matchesRelationship checks if a relationship matches the state
