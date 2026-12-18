@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
@@ -1844,6 +1845,25 @@ func readHookConfig(identityConfig map[string]interface{}, pathKeys []string, ho
 	return nil
 }
 
+// patchProject sends patches together with the hook merges of the plan. The
+// hook lists are shared with ory_action and ory_rules_hook, so the merge is
+// built inside PatchProjectWith from the revision that the patch applies to.
+// A merge built from an earlier read would replace a whole hook list and drop
+// a hook that another resource added in the same apply.
+func (r *ProjectConfigResource) patchProject(ctx context.Context, projectID string, plan *ProjectConfigResourceModel, patches []ory.JsonPatch) error {
+	if !needsHookPrefetch(plan) {
+		if len(patches) == 0 {
+			return nil
+		}
+		_, err := r.client.PatchProject(ctx, projectID, patches)
+		return err
+	}
+	_, err := r.client.PatchProjectWith(ctx, projectID, func(project *ory.Project) ([]ory.JsonPatch, error) {
+		return append(slices.Clone(patches), buildHookPatches(plan, project)...), nil
+	})
+	return err
+}
+
 // needsHookPrefetch reports whether any hook attribute is set in the plan, in
 // which case the caller must fetch the current project state before building
 // patches so that other hooks already present (e.g. `organization`) are
@@ -1967,26 +1987,16 @@ func (r *ProjectConfigResource) Create(ctx context.Context, req resource.CreateR
 		return
 	}
 
-	if needsHookPrefetch(&plan) {
-		currentProject, err := r.client.GetProject(ctx, projectID)
-		if err != nil {
-			resp.Diagnostics.AddError("Error Reading Project Config For Hook Merge", err.Error())
-			return
-		}
-		patches = append(patches, buildHookPatches(&plan, currentProject)...)
-	}
-
 	tflog.Debug(ctx, "Building project config patches", map[string]interface{}{
 		"project_id":  projectID,
 		"patch_count": len(patches),
 	})
 
+	if err := r.patchProject(ctx, projectID, &plan, patches); err != nil {
+		resp.Diagnostics.AddError("Error Applying Project Config", err.Error())
+		return
+	}
 	if len(patches) > 0 {
-		_, err := r.client.PatchProject(ctx, projectID, patches)
-		if err != nil {
-			resp.Diagnostics.AddError("Error Applying Project Config", err.Error())
-			return
-		}
 		tflog.Debug(ctx, "Successfully applied project config patches", map[string]interface{}{
 			"project_id":  projectID,
 			"patch_count": len(patches),
@@ -2627,21 +2637,9 @@ func (r *ProjectConfigResource) Update(ctx context.Context, req resource.UpdateR
 		}
 	}
 
-	if needsHookPrefetch(&plan) {
-		currentProject, err := r.client.GetProject(ctx, projectID)
-		if err != nil {
-			resp.Diagnostics.AddError("Error Reading Project Config For Hook Merge", err.Error())
-			return
-		}
-		patches = append(patches, buildHookPatches(&plan, currentProject)...)
-	}
-
-	if len(patches) > 0 {
-		_, err := r.client.PatchProject(ctx, projectID, patches)
-		if err != nil {
-			resp.Diagnostics.AddError("Error Updating Project Config", err.Error())
-			return
-		}
+	if err := r.patchProject(ctx, projectID, &plan, patches); err != nil {
+		resp.Diagnostics.AddError("Error Updating Project Config", err.Error())
+		return
 	}
 
 	r.applyRevisionPatches(ctx, projectID, &plan, &resp.Diagnostics)
