@@ -1,0 +1,17 @@
+resource "ory_relationship" "folder_a" {
+  namespace             = "documents"
+  object                = "doc-siblings"
+  relation              = "viewer"
+  subject_set_namespace = "folders"
+  subject_set_object    = "folder-a"
+  subject_set_relation  = "editor"
+}
+
+resource "ory_relationship" "folder_b" {
+  namespace             = "documents"
+  object                = "doc-siblings"
+  relation              = "viewer"
+  subject_set_namespace = "folders"
+  subject_set_object    = "folder-b"
+  subject_set_relation  = "editor"
+}

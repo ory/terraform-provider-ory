@@ -75,3 +75,38 @@ func TestAccRelationshipResource_basic(t *testing.T) {
 		},
 	})
 }
+
+// Destroying one subject-set relationship must leave the others on the same
+// object and relation in place. The step that removes folder_b would otherwise
+// also delete folder_a in Ory, and the refresh that follows the apply would
+// find it gone and plan to recreate it, failing the step's empty-plan check.
+func TestAccRelationshipResource_deleteKeepsSiblingSubjectSets(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.AccPreCheck(t)
+			acctest.RequireKetoTests(t)
+		},
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: acctest.LoadTestConfig(t, "testdata/sibling_subject_sets.tf.tmpl", nil),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrSet("ory_relationship.folder_a", "id"),
+					resource.TestCheckResourceAttrSet("ory_relationship.folder_b", "id"),
+				),
+			},
+			{
+				Config: acctest.LoadTestConfig(t, "testdata/sibling_subject_sets_one_removed.tf.tmpl", nil),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("ory_relationship.folder_a", "subject_set_object", "folder-a"),
+				),
+			},
+			{
+				ResourceName:      "ory_relationship.folder_a",
+				ImportState:       true,
+				ImportStateId:     "documents:doc-siblings#viewer@folders:folder-a#editor",
+				ImportStateVerify: true,
+			},
+		},
+	})
+}

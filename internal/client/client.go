@@ -1753,8 +1753,19 @@ func (c *OryClient) CreateRelationship(ctx context.Context, body ory.CreateRelat
 	return rel, err
 }
 
+// RelationshipSubject is the subject a relationship query matches: a subject
+// ID or a subject set, never both. The zero value matches any subject.
+//
+// A subject set is sent as all three of its fields, the relation included when
+// it is empty, as it is for a subject set such as User:alice. The API treats a
+// subject set with any field missing as no subject filter at all.
+type RelationshipSubject struct {
+	ID  *string
+	Set *ory.SubjectSet
+}
+
 // GetRelationships queries relationships.
-func (c *OryClient) GetRelationships(ctx context.Context, namespace string, object *string, relation *string, subjectID *string) (*ory.Relationships, error) {
+func (c *OryClient) GetRelationships(ctx context.Context, namespace string, object *string, relation *string, subject RelationshipSubject) (*ory.Relationships, error) {
 	if err := c.ensureProjectClient(); err != nil {
 		return nil, fmt.Errorf("getting relationships: %w", err)
 	}
@@ -1765,8 +1776,13 @@ func (c *OryClient) GetRelationships(ctx context.Context, namespace string, obje
 	if relation != nil {
 		req = req.Relation(*relation)
 	}
-	if subjectID != nil {
-		req = req.SubjectId(*subjectID)
+	if subject.ID != nil {
+		req = req.SubjectId(*subject.ID)
+	}
+	if subject.Set != nil {
+		req = req.SubjectSetNamespace(subject.Set.Namespace).
+			SubjectSetObject(subject.Set.Object).
+			SubjectSetRelation(subject.Set.Relation)
 	}
 	rels, httpResp, err := req.Execute()
 	if httpResp != nil {
@@ -1775,8 +1791,10 @@ func (c *OryClient) GetRelationships(ctx context.Context, namespace string, obje
 	return rels, err
 }
 
-// DeleteRelationships deletes relationships matching the query.
-func (c *OryClient) DeleteRelationships(ctx context.Context, namespace string, object *string, relation *string, subjectID *string) error {
+// DeleteRelationships deletes every relationship matching the query. A field
+// left unset is not filtered on, so a query with the zero RelationshipSubject
+// deletes the relationships of every subject.
+func (c *OryClient) DeleteRelationships(ctx context.Context, namespace string, object *string, relation *string, subject RelationshipSubject) error {
 	if err := c.ensureProjectClient(); err != nil {
 		return fmt.Errorf("deleting relationships: %w", err)
 	}
@@ -1787,8 +1805,13 @@ func (c *OryClient) DeleteRelationships(ctx context.Context, namespace string, o
 	if relation != nil {
 		req = req.Relation(*relation)
 	}
-	if subjectID != nil {
-		req = req.SubjectId(*subjectID)
+	if subject.ID != nil {
+		req = req.SubjectId(*subject.ID)
+	}
+	if subject.Set != nil {
+		req = req.SubjectSetNamespace(subject.Set.Namespace).
+			SubjectSetObject(subject.Set.Object).
+			SubjectSetRelation(subject.Set.Relation)
 	}
 	httpResp, err := req.Execute()
 	if httpResp != nil {
