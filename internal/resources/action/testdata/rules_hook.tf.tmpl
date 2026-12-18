@@ -1,0 +1,9 @@
+resource "ory_rules_hook" "test" {
+  project_id = "[[ .ProjectID ]]"
+  flow       = "[[ .Flow ]]"
+  timing     = "[[ .Timing ]]"
+[[- if .AuthMethod ]]
+  auth_method = "[[ .AuthMethod ]]"
+[[- end ]]
+  rules = [[ .Rules ]]
+}

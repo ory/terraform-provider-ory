@@ -507,6 +507,36 @@ while read -r row; do
 done < <(echo "$ACTIONS" | jq -c '.[]')
 log "actions (web_hooks): $(echo "$ACTIONS" | jq 'length')"
 
+# --- Rules hooks (from the project revision) ------------------------------------
+# At most one rules hook per hook list. Positions mirror rulesHookTimings in
+# internal/resources/action/rules_hook.go: after on login, registration and
+# settings is scoped by auth method; every other position is a flat list.
+# shellcheck disable=SC2016 # jq program: $flow, $timing and $method are jq variables
+RULES_HOOKS=$(echo "$PROJECT_JSON" | jq -c '
+  def has_rules: (if type == "array" then . else [] end) | any(type == "object" and .hook == "rules");
+  (.services.identity.config.selfservice.flows // {})
+  | (if type == "object" then . else {} end)
+  | to_entries
+  | map(.key as $flow
+      | (if (.value | type) == "object" then .value else {} end) as $cfg
+      | [ ("before", "submit") as $timing
+          | select(($cfg[$timing] | type) == "object" and ($cfg[$timing].hooks | has_rules))
+          | {label: ($flow + "_" + $timing), id: ($flow + ":" + $timing)} ]
+        + (if ($cfg.after | type) == "object" then
+            [ $cfg.after | to_entries[]
+              | .key as $method
+              | select((.value | type) == "object" and (.value.hooks | has_rules))
+              | {label: ($flow + "_after_" + $method), id: ($flow + ":after:" + $method)} ]
+            + (if ($flow | IN("recovery")) and ($cfg.after.hooks | has_rules)
+               then [{label: ($flow + "_after"), id: ($flow + ":after")}] else [] end)
+          else [] end))
+  | add // []')
+while read -r row; do
+  [ -n "$row" ] || continue
+  emit "ory_rules_hook.$(unique_label "$(sanitize "$(echo "$row" | jq -r '.label')")")" "$ORY_PROJECT_ID:$(echo "$row" | jq -r '.id')"
+done < <(echo "$RULES_HOOKS" | jq -c '.[]')
+log "rules hooks: $(echo "$RULES_HOOKS" | jq 'length')"
+
 # --- Email templates (from the project revision) --------------------------------
 # Only templates with actual content (subject or body) are customized; the rest
 # are empty skeletons for the defaults and cannot be imported meaningfully.
