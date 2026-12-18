@@ -239,6 +239,7 @@ Project API = `https://{slug}.projects.oryapis.com` with the project API key.
 | `ory_saml_provider` | revision: `...methods.saml.config.providers[]` | `{provider_id}` |
 | `ory_scim_client` | `GET /normalized/projects/{id}` (console): `.current_revision.scim_clients[]` | `{project_id}/{client_id}`, secret unrecoverable |
 | `ory_action` | revision: `...selfservice.flows.<flow>.<timing>...hooks[]` where `hook == "web_hook"` | after: `{project_id}:{flow}:after:{auth_method}:{METHOD}:{url}`; before: `{project_id}:{flow}:before:{METHOD}:{url}`; submit, login only: `{project_id}:login:submit:{METHOD}:{url}`; failure, login only: `{project_id}:login:failure:{METHOD}:{url}` |
+| `ory_rules_hook` | revision: `...selfservice.flows.<flow>.<timing>...hooks[]` where `hook == "rules"`, at most one per hook list | after on login, registration and settings: `{project_id}:{flow}:after:{auth_method}`; every other position: `{project_id}:{flow}:{timing}` |
 | `ory_email_template` | revision: `...courier.templates.<base>.<valid\|invalid>.email` with non-empty `subject` or `body.html` / `body.plaintext` | `{base}_{valid\|invalid}` (e.g. `recovery_code_valid`) |
 | `ory_account_experience_translation` | revision: `.services.account_experience.config.translations`, one key per locale with custom text | `{project_id}/{locale}`; the import downloads the stored messages |
 | `ory_oauth2_client` | `GET /admin/clients` (project) | `{client_id}` |

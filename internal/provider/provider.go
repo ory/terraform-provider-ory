@@ -333,6 +333,7 @@ func (p *OryProvider) Resources(ctx context.Context) []func() resource.Resource 
 		oauth2client.NewResource,
 		projectconfig.NewResource,
 		action.NewResource,
+		action.NewRulesHookResource,
 		identityschema.NewResource,
 		socialprovider.NewResource,
 		samlprovider.NewResource,
