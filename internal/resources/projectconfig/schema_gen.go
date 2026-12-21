@@ -1015,7 +1015,7 @@ func simpleSchemaAttributes() map[string]schema.Attribute {
 			ElementType: types.StringType,
 		},
 		"selfservice_flows_login_brute_force_protection_enabled": schema.BoolAttribute{
-			Description: "Throttle failed sign-ins with exponential backoff, per submitted identifier and per client IP. There is no lockout. Set every attribute of the identifier group, the ip group, or both. The API rejects an incomplete group with an HTTP 400. Turning the throttle off keeps the thresholds. Turning it on requires an Enterprise plan, and without one the API rejects the write with an HTTP 403.",
+			Description: "Throttle failed sign-ins with exponential backoff: first-factor attempts per submitted identifier and per client IP, and failed TOTP codes and lookup secrets per identity. There is no lockout. Set every attribute of at least one group: identifier, ip, or second_factor. The API rejects an incomplete group with an HTTP 400. Turning the throttle off keeps the thresholds. Turning it on requires an Enterprise plan, and without one the API rejects the write with an HTTP 403.",
 			Optional:    true,
 		},
 		"selfservice_flows_login_brute_force_protection_identifier_exponential_backoff_initial": schema.StringAttribute{
@@ -1149,20 +1149,38 @@ func simpleSchemaAttributes() map[string]schema.Attribute {
 			},
 		},
 		"selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial": schema.StringAttribute{
-			Description: "First second-factor delay for an identity once its threshold is exceeded, for example \"1s\". The delay doubles with every further failure.",
+			Description: "First delay for an identity once its failed TOTP codes and lookup secrets exceed max_failures, as a Go duration such as '1s'. The delay doubles with every further failure. Requires the other three second_factor attributes.",
 			Optional:    true,
+			Validators: []validator.String{
+				stringvalidator.RegexMatches(
+					regexp.MustCompile("^([0-9]+(ns|us|ms|s|m|h))+$"),
+					"must be a Go duration such as '1s', '5m', or '1h30m'",
+				),
+			},
 		},
 		"selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max": schema.StringAttribute{
-			Description: "Longest second-factor delay for an identity, for example \"15m\", at most \"8760h\".",
+			Description: "Longest delay for the second factor of an identity, as a Go duration such as '15m'. At most '8760h'. Requires the other three second_factor attributes.",
 			Optional:    true,
+			Validators: []validator.String{
+				stringvalidator.RegexMatches(
+					regexp.MustCompile("^([0-9]+(ns|us|ms|s|m|h))+$"),
+					"must be a Go duration such as '1s', '5m', or '1h30m'",
+				),
+			},
 		},
 		"selfservice_flows_login_brute_force_protection_second_factor_max_failures": schema.Int64Attribute{
-			Description: "How many failed TOTP codes and lookup secrets per identity the window tolerates before delays start. TOTP codes and lookup secrets share one count.",
+			Description: "Failed TOTP codes and lookup secrets per identity that the window tolerates before delays start. Both share one count. At least 1. Requires the other three second_factor attributes.",
 			Optional:    true,
 		},
 		"selfservice_flows_login_brute_force_protection_second_factor_window": schema.StringAttribute{
-			Description: "How long the second-factor failure count of an identity lives after its first failure, for example \"5m\".",
+			Description: "How long the second-factor failure count of an identity lives after its first failure, as a Go duration such as '5m'. Requires the other three second_factor attributes.",
 			Optional:    true,
+			Validators: []validator.String{
+				stringvalidator.RegexMatches(
+					regexp.MustCompile("^([0-9]+(ns|us|ms|s|m|h))+$"),
+					"must be a Go duration such as '1s', '5m', or '1h30m'",
+				),
+			},
 		},
 	}
 }

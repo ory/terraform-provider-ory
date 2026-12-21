@@ -2101,26 +2101,32 @@ func TestAccProjectConfigResource_dynamicClientRegistrationDefaultAudience(t *te
 }
 
 // TestAccProjectConfigResource_loginBruteForceProtection covers the login
-// brute force protection attributes added in spec v1.22.89: create with the
-// throttle on, a selected-field import, and an update that turns it off with
-// new thresholds. Kratos only accepts the block with enabled and complete
-// groups, so the template always sets every attribute. Turning the throttle
-// on needs the Enterprise kratos_brute_force_protection feature, which the
-// staging test workspace has. Destroy leaves the config in place, so the test
-// ends with the throttle off; no acceptance test signs in.
+// brute force protection attributes added in spec v1.22.89 and the
+// second_factor group added in spec v1.22.106: create with the throttle on, a
+// selected-field import, an initial delay above the longest delay that the API
+// rejects, and an update that turns the throttle off with new thresholds.
+// Kratos only accepts the block with enabled and complete groups, so the
+// template always sets every attribute. Turning the throttle on needs the
+// Enterprise kratos_brute_force_protection feature, which the staging test
+// workspace has. Destroy leaves the config in place, so the test ends with the
+// throttle off; no acceptance test signs in.
 func TestAccProjectConfigResource_loginBruteForceProtection(t *testing.T) {
 	const prefix = "selfservice_flows_login_brute_force_protection_"
-	config := func(enabled, identifierMaxFailures, identifierWindow string) string {
+	config := func(enabled, identifierMaxFailures, identifierWindow, secondFactorMaxFailures, secondFactorWindow, secondFactorInitial string) string {
 		return acctest.LoadTestConfig(t, "testdata/login_brute_force_protection.tf.tmpl", map[string]string{
-			"Enabled":               enabled,
-			"IdentifierMaxFailures": identifierMaxFailures,
-			"IdentifierWindow":      identifierWindow,
+			"Enabled":                 enabled,
+			"IdentifierMaxFailures":   identifierMaxFailures,
+			"IdentifierWindow":        identifierWindow,
+			"SecondFactorMaxFailures": secondFactorMaxFailures,
+			"SecondFactorWindow":      secondFactorWindow,
+			"SecondFactorInitial":     secondFactorInitial,
 		})
 	}
 	var fields []string
 	for _, suffix := range []string{"enabled",
 		"identifier_max_failures", "identifier_window", "identifier_exponential_backoff_initial", "identifier_exponential_backoff_max",
-		"ip_max_failures", "ip_window", "ip_exponential_backoff_initial", "ip_exponential_backoff_max"} {
+		"ip_max_failures", "ip_window", "ip_exponential_backoff_initial", "ip_exponential_backoff_max",
+		"second_factor_max_failures", "second_factor_window", "second_factor_exponential_backoff_initial", "second_factor_exponential_backoff_max"} {
 		fields = append(fields, prefix+suffix)
 	}
 
@@ -2129,16 +2135,20 @@ func TestAccProjectConfigResource_loginBruteForceProtection(t *testing.T) {
 		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
 		Steps: []resource.TestStep{
 			{
-				Config: config("true", "50", "5m"),
+				Config: config("true", "50", "5m", "5", "5m", "1s"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"enabled", "true"),
 					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"identifier_max_failures", "50"),
 					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"identifier_window", "5m"),
 					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"ip_exponential_backoff_max", "1h"),
+					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"second_factor_max_failures", "5"),
+					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"second_factor_window", "5m"),
+					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"second_factor_exponential_backoff_initial", "1s"),
+					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"second_factor_exponential_backoff_max", "15m"),
 				),
 			},
 			{
-				Config:             config("true", "50", "5m"),
+				Config:             config("true", "50", "5m", "5", "5m", "1s"),
 				PlanOnly:           true,
 				ExpectNonEmptyPlan: false,
 			},
@@ -2150,16 +2160,25 @@ func TestAccProjectConfigResource_loginBruteForceProtection(t *testing.T) {
 				ImportStateIdFunc:       selectedImportID(strings.Join(fields, ",")),
 				ImportStateVerifyIgnore: []string{"cors_enabled", "selfservice_methods_password_config_min_password_length", "smtp_connection_uri"},
 			},
+			// The plan cannot compare two durations, so the API rejects an
+			// initial delay above the longest delay with an HTTP 400.
 			{
-				Config: config("false", "10", "1h30m"),
+				Config:      config("true", "50", "5m", "5", "5m", "20m"),
+				ExpectError: regexp.MustCompile(`second_factor\.exponential_backoff\.initial\s+must\s+not\s+exceed\s+max`),
+			},
+			{
+				Config: config("false", "10", "1h30m", "3", "90s", "500ms"),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"enabled", "false"),
 					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"identifier_max_failures", "10"),
 					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"identifier_window", "1h30m"),
+					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"second_factor_max_failures", "3"),
+					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"second_factor_window", "90s"),
+					resource.TestCheckResourceAttr("ory_project_config.test", prefix+"second_factor_exponential_backoff_initial", "500ms"),
 				),
 			},
 			{
-				Config:             config("false", "10", "1h30m"),
+				Config:             config("false", "10", "1h30m", "3", "90s", "500ms"),
 				PlanOnly:           true,
 				ExpectNonEmptyPlan: false,
 			},

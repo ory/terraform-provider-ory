@@ -424,8 +424,9 @@ resource "ory_project_config" "client_id_metadata_document" {
 }
 
 # Brute-force protection throttles failed sign-ins with exponential backoff,
-# per submitted identifier and per client IP. Set every attribute of a group,
-# because the API rejects an incomplete group. Turning the throttle on
+# per submitted identifier and per client IP. The second_factor group throttles
+# failed TOTP codes and lookup secrets per identity. Set every attribute of a
+# group, because the API rejects an incomplete group. Turning the throttle on
 # requires an Enterprise plan.
 resource "ory_project_config" "brute_force_protection" {
   selfservice_flows_login_brute_force_protection_enabled = true
@@ -439,6 +440,11 @@ resource "ory_project_config" "brute_force_protection" {
   selfservice_flows_login_brute_force_protection_ip_window                      = "1m"
   selfservice_flows_login_brute_force_protection_ip_exponential_backoff_initial = "1s"
   selfservice_flows_login_brute_force_protection_ip_exponential_backoff_max     = "1h"
+
+  selfservice_flows_login_brute_force_protection_second_factor_max_failures                = 5
+  selfservice_flows_login_brute_force_protection_second_factor_window                      = "5m"
+  selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial = "1s"
+  selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max     = "15m"
 }
 
 # Session risk rules run on every session check. When several rules match,
