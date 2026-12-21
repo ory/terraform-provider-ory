@@ -1757,8 +1757,8 @@ func (c *OryClient) CreateRelationship(ctx context.Context, body ory.CreateRelat
 // ID or a subject set, never both. The zero value matches any subject.
 //
 // A subject set is sent as all three of its fields, the relation included when
-// it is empty, as it is for a subject set such as User:alice. The API treats a
-// subject set with any field missing as no subject filter at all.
+// it is empty, as it is for a subject set such as User:alice. The API answers
+// HTTP 400 when a query has only one or two of the three.
 type RelationshipSubject struct {
 	ID  *string
 	Set *ory.SubjectSet

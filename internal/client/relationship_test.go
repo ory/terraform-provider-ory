@@ -55,8 +55,8 @@ func TestRelationshipQueriesFilterOnTheSubject(t *testing.T) {
 		},
 		"subject set with an empty relation": {
 			// User:alice is a subject set whose relation is empty. The relation
-			// must still be sent: with any of the three missing, the API does
-			// not filter on the subject at all.
+			// must still be sent: with one of the three missing, the API
+			// answers HTTP 400.
 			subject: RelationshipSubject{Set: &ory.SubjectSet{Namespace: "User", Object: "alice"}},
 			want: url.Values{
 				"subject_set.namespace": {"User"},
