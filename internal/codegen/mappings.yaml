@@ -1608,7 +1608,7 @@ attributes:
     go_field: SelfserviceFlowsLoginBruteForceProtectionEnabled
     type: bool
     openapi_property: kratos_selfservice_flows_login_brute_force_protection_enabled
-    description: "Throttle failed sign-ins with exponential backoff, per submitted identifier and per client IP. There is no lockout. Set every attribute of the identifier group, the ip group, or both. The API rejects an incomplete group with an HTTP 400. Turning the throttle off keeps the thresholds. Turning it on requires an Enterprise plan, and without one the API rejects the write with an HTTP 403."
+    description: "Throttle failed sign-ins with exponential backoff: first-factor attempts per submitted identifier and per client IP, and failed TOTP codes and lookup secrets per identity. There is no lockout. Set every attribute of at least one group: identifier, ip, or second_factor. The API rejects an incomplete group with an HTTP 400. Turning the throttle off keeps the thresholds. Turning it on requires an Enterprise plan, and without one the API rejects the write with an HTTP 403."
 
   - name: selfservice_flows_login_brute_force_protection_identifier_exponential_backoff_initial
     go_field: SelfserviceFlowsLoginBruteForceProtectionIdentifierExponentialBackoffInitial
@@ -1777,3 +1777,43 @@ attributes:
     description: "When passkeys reach authenticator assurance level 2 (AAL2): `never`, the default, or `if_user_verified`. With `if_user_verified`, a passkey login reaches AAL2 when the authenticator verifies the user with a PIN or biometrics. Passkeys registered with user verification also count as a second factor. A passkey that only confirms presence stays at AAL1. The API rejects `if_user_verified` while `selfservice_methods_passkey_config_authenticator_selection_user_verification` is `discouraged`."
     validators:
       one_of: ["never", "if_user_verified"]
+
+  # --- Added from spec v1.22.106 (ory/sdk spec/client), 2026-12-21 ---
+  # The second_factor group of the brute_force_protection block, verified on a
+  # throwaway prod project: the four values round-trip as written, and the
+  # group alone satisfies the "at least one group" rule. The API validates the
+  # stored group as a whole, so an incomplete new group, max_failures below 1,
+  # a zero window, initial above max, and max above 8760h each get an HTTP 400.
+  - name: selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial
+    go_field: SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffInitial
+    type: string
+    openapi_property: kratos_selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial
+    description: "First delay for an identity once its failed TOTP codes and lookup secrets exceed max_failures, as a Go duration such as '1s'. The delay doubles with every further failure. Requires the other three second_factor attributes."
+    validators:
+      regex: "^([0-9]+(ns|us|ms|s|m|h))+$"
+      regex_message: "must be a Go duration such as '1s', '5m', or '1h30m'"
+
+  - name: selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max
+    go_field: SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffMax
+    type: string
+    openapi_property: kratos_selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max
+    description: "Longest delay for the second factor of an identity, as a Go duration such as '15m'. At most '8760h'. Requires the other three second_factor attributes."
+    validators:
+      regex: "^([0-9]+(ns|us|ms|s|m|h))+$"
+      regex_message: "must be a Go duration such as '1s', '5m', or '1h30m'"
+
+  - name: selfservice_flows_login_brute_force_protection_second_factor_max_failures
+    go_field: SelfserviceFlowsLoginBruteForceProtectionSecondFactorMaxFailures
+    type: int64
+    openapi_property: kratos_selfservice_flows_login_brute_force_protection_second_factor_max_failures
+    description: "Failed TOTP codes and lookup secrets per identity that the window tolerates before delays start. Both share one count. At least 1. Requires the other three second_factor attributes."
+
+  - name: selfservice_flows_login_brute_force_protection_second_factor_window
+    go_field: SelfserviceFlowsLoginBruteForceProtectionSecondFactorWindow
+    type: string
+    openapi_property: kratos_selfservice_flows_login_brute_force_protection_second_factor_window
+    description: "How long the second-factor failure count of an identity lives after its first failure, as a Go duration such as '5m'. Requires the other three second_factor attributes."
+    validators:
+      regex: "^([0-9]+(ns|us|ms|s|m|h))+$"
+      regex_message: "must be a Go duration such as '1s', '5m', or '1h30m'"
+

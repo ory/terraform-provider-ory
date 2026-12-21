@@ -10,4 +10,9 @@ resource "ory_project_config" "test" {
   selfservice_flows_login_brute_force_protection_ip_window                      = "1m"
   selfservice_flows_login_brute_force_protection_ip_exponential_backoff_initial = "2s"
   selfservice_flows_login_brute_force_protection_ip_exponential_backoff_max     = "1h"
+
+  selfservice_flows_login_brute_force_protection_second_factor_max_failures                = [[ .SecondFactorMaxFailures ]]
+  selfservice_flows_login_brute_force_protection_second_factor_window                      = "[[ .SecondFactorWindow ]]"
+  selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial = "[[ .SecondFactorInitial ]]"
+  selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max     = "15m"
 }
