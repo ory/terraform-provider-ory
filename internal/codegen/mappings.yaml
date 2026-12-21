@@ -1777,3 +1777,29 @@ attributes:
     description: "When passkeys reach authenticator assurance level 2 (AAL2): `never`, the default, or `if_user_verified`. With `if_user_verified`, a passkey login reaches AAL2 when the authenticator verifies the user with a PIN or biometrics. Passkeys registered with user verification also count as a second factor. A passkey that only confirms presence stays at AAL1. The API rejects `if_user_verified` while `selfservice_methods_passkey_config_authenticator_selection_user_verification` is `discouraged`."
     validators:
       one_of: ["never", "if_user_verified"]
+
+  # --- Auto-discovered entries (review names/descriptions before merging) ---
+  - name: selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial
+    go_field: SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffInitial
+    type: string
+    openapi_property: kratos_selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial
+    description: "First second-factor delay for an identity once its threshold is exceeded, for example \"1s\". The delay doubles with every further failure."
+
+  - name: selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max
+    go_field: SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffMax
+    type: string
+    openapi_property: kratos_selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max
+    description: "Longest second-factor delay for an identity, for example \"15m\", at most \"8760h\"."
+
+  - name: selfservice_flows_login_brute_force_protection_second_factor_max_failures
+    go_field: SelfserviceFlowsLoginBruteForceProtectionSecondFactorMaxFailures
+    type: int64
+    openapi_property: kratos_selfservice_flows_login_brute_force_protection_second_factor_max_failures
+    description: "How many failed TOTP codes and lookup secrets per identity the window tolerates before delays start. TOTP codes and lookup secrets share one count."
+
+  - name: selfservice_flows_login_brute_force_protection_second_factor_window
+    go_field: SelfserviceFlowsLoginBruteForceProtectionSecondFactorWindow
+    type: string
+    openapi_property: kratos_selfservice_flows_login_brute_force_protection_second_factor_window
+    description: "How long the second-factor failure count of an identity lives after its first failure, for example \"5m\"."
+

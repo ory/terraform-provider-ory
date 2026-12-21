@@ -1044,6 +1044,10 @@ This resource covers most simple (scalar and list) project configuration propert
 - `selfservice_flows_login_brute_force_protection_ip_exponential_backoff_max` (String) Longest delay for a client IP, as a Go duration such as '15m'. At most '8760h'. Requires the other three ip attributes.
 - `selfservice_flows_login_brute_force_protection_ip_max_failures` (Number) Failed sign-ins per client IP that the window tolerates before delays start. At least 1. Requires the other three ip attributes.
 - `selfservice_flows_login_brute_force_protection_ip_window` (String) How long the failure count of a client IP lives after its first failure, as a Go duration such as '5m'. Requires the other three ip attributes.
+- `selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial` (String) First second-factor delay for an identity once its threshold is exceeded, for example "1s". The delay doubles with every further failure.
+- `selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max` (String) Longest second-factor delay for an identity, for example "15m", at most "8760h".
+- `selfservice_flows_login_brute_force_protection_second_factor_max_failures` (Number) How many failed TOTP codes and lookup secrets per identity the window tolerates before delays start. TOTP codes and lookup secrets share one count.
+- `selfservice_flows_login_brute_force_protection_second_factor_window` (String) How long the second-factor failure count of an identity lives after its first failure, for example "5m".
 - `selfservice_flows_login_lifespan` (String) Lifespan of the login flow (e.g. '1h').
 - `selfservice_flows_login_style` (String) Login flow style: 'unified' (default) shows all auth methods on one screen, 'identifier_first' collects the identifier before showing auth methods.
 - `selfservice_flows_login_ui_url` (String) URL for the login UI.

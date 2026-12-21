@@ -1148,5 +1148,21 @@ func simpleSchemaAttributes() map[string]schema.Attribute {
 				stringvalidator.OneOf("never", "if_user_verified"),
 			},
 		},
+		"selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial": schema.StringAttribute{
+			Description: "First second-factor delay for an identity once its threshold is exceeded, for example \"1s\". The delay doubles with every further failure.",
+			Optional:    true,
+		},
+		"selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max": schema.StringAttribute{
+			Description: "Longest second-factor delay for an identity, for example \"15m\", at most \"8760h\".",
+			Optional:    true,
+		},
+		"selfservice_flows_login_brute_force_protection_second_factor_max_failures": schema.Int64Attribute{
+			Description: "How many failed TOTP codes and lookup secrets per identity the window tolerates before delays start. TOTP codes and lookup secrets share one count.",
+			Optional:    true,
+		},
+		"selfservice_flows_login_brute_force_protection_second_factor_window": schema.StringAttribute{
+			Description: "How long the second-factor failure count of an identity lives after its first failure, for example \"5m\".",
+			Optional:    true,
+		},
 	}
 }

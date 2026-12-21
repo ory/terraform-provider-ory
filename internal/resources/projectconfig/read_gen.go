@@ -638,6 +638,9 @@ func identityStringReadEntries(state *ProjectConfigResourceModel) []StringReadEn
 		{&state.SelfserviceMethodsCodePasswordlessVia, []string{"selfservice", "methods", "code", "passwordless_via"}, false, false, false},
 		{&state.SelfserviceMethodsCodeMFAVia, []string{"selfservice", "methods", "code", "mfa_via"}, false, false, false},
 		{&state.SelfserviceMethodsPasskeyConfigAAL2, []string{"selfservice", "methods", "passkey", "config", "aal2"}, false, false, false},
+		{&state.SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffInitial, []string{"selfservice", "flows", "login", "brute_force_protection", "second_factor", "exponential_backoff", "initial"}, false, false, false},
+		{&state.SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffMax, []string{"selfservice", "flows", "login", "brute_force_protection", "second_factor", "exponential_backoff", "max"}, false, false, false},
+		{&state.SelfserviceFlowsLoginBruteForceProtectionSecondFactorWindow, []string{"selfservice", "flows", "login", "brute_force_protection", "second_factor", "window"}, false, false, false},
 	}
 }
 
@@ -704,6 +707,7 @@ func identityInt64ReadEntries(state *ProjectConfigResourceModel) []Int64ReadEntr
 		{&state.SelfserviceMethodsCodeConfigLength, []string{"selfservice", "methods", "code", "config", "length"}, false},
 		{&state.SelfserviceFlowsLoginBruteForceProtectionIdentifierMaxFailures, []string{"selfservice", "flows", "login", "brute_force_protection", "identifier", "max_failures"}, false},
 		{&state.SelfserviceFlowsLoginBruteForceProtectionIPMaxFailures, []string{"selfservice", "flows", "login", "brute_force_protection", "ip", "max_failures"}, false},
+		{&state.SelfserviceFlowsLoginBruteForceProtectionSecondFactorMaxFailures, []string{"selfservice", "flows", "login", "brute_force_protection", "second_factor", "max_failures"}, false},
 	}
 }
 

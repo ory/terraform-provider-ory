@@ -183,6 +183,9 @@ func simpleStringPatchEntries(plan *ProjectConfigResourceModel) []StringPatchEnt
 		{&plan.SelfserviceMethodsCodePasswordlessVia, "/services/identity/config/selfservice/methods/code/passwordless_via"},
 		{&plan.SelfserviceMethodsCodeMFAVia, "/services/identity/config/selfservice/methods/code/mfa_via"},
 		{&plan.SelfserviceMethodsPasskeyConfigAAL2, "/services/identity/config/selfservice/methods/passkey/config/aal2"},
+		{&plan.SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffInitial, "/services/identity/config/selfservice/flows/login/brute_force_protection/second_factor/exponential_backoff/initial"},
+		{&plan.SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffMax, "/services/identity/config/selfservice/flows/login/brute_force_protection/second_factor/exponential_backoff/max"},
+		{&plan.SelfserviceFlowsLoginBruteForceProtectionSecondFactorWindow, "/services/identity/config/selfservice/flows/login/brute_force_protection/second_factor/window"},
 	}
 }
 
@@ -281,6 +284,7 @@ func simpleInt64PatchEntries(plan *ProjectConfigResourceModel) []Int64PatchEntry
 		{&plan.SelfserviceMethodsCodeConfigLength, "/services/identity/config/selfservice/methods/code/config/length"},
 		{&plan.SelfserviceFlowsLoginBruteForceProtectionIdentifierMaxFailures, "/services/identity/config/selfservice/flows/login/brute_force_protection/identifier/max_failures"},
 		{&plan.SelfserviceFlowsLoginBruteForceProtectionIPMaxFailures, "/services/identity/config/selfservice/flows/login/brute_force_protection/ip/max_failures"},
+		{&plan.SelfserviceFlowsLoginBruteForceProtectionSecondFactorMaxFailures, "/services/identity/config/selfservice/flows/login/brute_force_protection/second_factor/max_failures"},
 	}
 }
 

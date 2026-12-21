@@ -453,6 +453,12 @@ type ProjectConfigResourceModel struct {
 
 	// Added from spec v1.22.103
 	SelfserviceMethodsPasskeyConfigAAL2 types.String `tfsdk:"selfservice_methods_passkey_config_aal2"`
+
+	// Auto-discovered (review naming before release)
+	SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffInitial types.String `tfsdk:"selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_initial"`
+	SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffMax     types.String `tfsdk:"selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max"`
+	SelfserviceFlowsLoginBruteForceProtectionSecondFactorMaxFailures               types.Int64  `tfsdk:"selfservice_flows_login_brute_force_protection_second_factor_max_failures"`
+	SelfserviceFlowsLoginBruteForceProtectionSecondFactorWindow                    types.String `tfsdk:"selfservice_flows_login_brute_force_protection_second_factor_window"`
 }
 
 // --- Nested model types for session tokenizer templates and courier HTTP ---
