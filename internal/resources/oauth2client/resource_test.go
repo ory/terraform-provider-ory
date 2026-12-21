@@ -46,7 +46,7 @@ func checkOAuth2ClientServerJWKSKid(resourceName, expectedKid string) resource.T
 			return fmt.Errorf("expected JWKS with keys on the server for %s, got none", clientID)
 		}
 		for _, k := range oauthClient.Jwks.Keys {
-			if k.Kid == expectedKid {
+			if k.GetKid() == expectedKid {
 				return nil
 			}
 		}
