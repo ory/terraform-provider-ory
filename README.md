@@ -3,10 +3,18 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/ory/terraform-provider-ory.svg)](https://pkg.go.dev/github.com/ory/terraform-provider-ory)
 [![Go Report Card](https://goreportcard.com/badge/github.com/ory/terraform-provider-ory)](https://goreportcard.com/report/github.com/ory/terraform-provider-ory)
 
+> [!IMPORTANT]
+> **The Ory Console API moves from `ory.sh` to `ory.com`.** Provider versions up to 26.4.7 send Console API requests to `https://api.console.ory.sh` by default. Later versions use `https://api.console.ory.com`. Ory will soon deprecate the `ory.sh` domains.
+>
+> - If `console_api_url` or `ORY_CONSOLE_API_URL` is set to `https://api.console.ory.sh`, change it to `https://api.console.ory.com`.
+> - If a firewall rule, a proxy allowlist, or `NO_PROXY` names `api.console.ory.sh`, add `api.console.ory.com` before you upgrade.
+>
+> For details, see the [Ory Network domain migration announcement](https://changelog.ory.com/announcements/ory-network-domain-migration-please-review-saml-and-network-allowlist-configurations).
+
 > **Special Thanks**
 > Shoutout to [Jason Hernandez](https://github.com/jasonhernandez) and the [Materialize](https://materialize.com/) team for creating the initial version of this provider! Also see [NOTICE.md](./NOTICE.md)
 
-A Terraform provider for managing [Ory Network](https://www.ory.sh/) resources using infrastructure-as-code.
+A Terraform provider for managing [Ory Network](https://www.ory.com/) resources using infrastructure-as-code.
 
 > **Note**: This provider is for **Ory Network** (the managed SaaS offering) only. It does not support self-hosted Ory deployments.
 
@@ -151,6 +159,6 @@ Apache License, Version 2.0. See [LICENSE](LICENSE).
 
 ## Related Links
 
-- [Ory Network Documentation](https://www.ory.sh/docs/)
-- [Ory API Reference](https://www.ory.sh/docs/reference/api)
+- [Ory Network Documentation](https://www.ory.com/docs/)
+- [Ory API Reference](https://www.ory.com/docs/reference/api)
 - [Terraform Provider Development](https://developer.hashicorp.com/terraform/plugin)
