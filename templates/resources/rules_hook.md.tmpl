@@ -1,0 +1,72 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+  Manages the rules hook of one hook list in an Ory Network project.
+---
+
+# {{.Name}} ({{.Type}})
+
+Manages the rules hook of one hook list in an Ory Network project. A rule is a condition written in the [Common Expression Language (CEL)](https://cel.dev) and an action. When a rule matches, Ory blocks the self-service flow or, at login, requires a second factor. Ory evaluates the rules inside the flow, so you do not need a webhook whose only job is to allow or deny the request.
+
+-> **Plan:** The rules hook needs an Ory Network Enterprise plan. On other plans, the API rejects a new or changed rule with HTTP 403. A project that loses the plan keeps its rules hooks, and Terraform can still delete them.
+
+For the variables that a condition can read and for complete examples, see [Block flows and require a second factor with rules](https://www.ory.com/docs/network/kratos/rules-hook) in the Ory documentation.
+
+## Example Usage
+
+{{ tffile "examples/resources/ory_rules_hook/resource.tf" }}
+
+## Positions
+
+Each `ory_rules_hook` manages the rules hook of one hook list. A hook list holds at most one rules hook, and a rules hook holds 1 to 5 rules. The position decides which variables the rules can read and which actions they can take.
+
+| `flow` | `timing` | `auth_method` | Rules can read | Actions |
+|---|---|---|---|---|
+| `login` | `before` | not set | `request` | `block` |
+| `login` | `submit` | not set | `request`, `submission` | `block` |
+| `login` | `after` | required | `request`, `identity`, `session` | `block`, `require_aal2` |
+| `registration` | `before` | not set | `request` | `block` |
+| `registration` | `after` | required | `request`, `identity` | `block` |
+| `settings` | `after` | required | `request`, `identity`, `session` | `block` |
+| `recovery` | `before` | not set | `request` | `block` |
+| `recovery` | `after` | not set | `request`, `identity` | `block` |
+| `verification` | `before` | not set | `request` | `block` |
+
+Ory does not run a rules hook at login `failure`, settings `before` or verification `after`, and the plan rejects these positions.
+
+At timing `after` on the login, registration and settings flows, a rules hook runs only in the hook list of its method. A rules hook for `password` does not check a login with a passkey. Add a rules hook for every method that your users can use, for example with `for_each` as in the example above.
+
+Put location and IP rules at login `before` or `submit`. A rule at login `after` runs only after the user entered a correct password, so a block there tells the user that the password was right.
+
+## Rules
+
+Ory evaluates the rules of a hook in order. The first rule that matches with action `block` stops the flow, and the rules after it do not run. If no rule blocks and a `require_aal2` rule matches, the login must reach AAL2.
+
+The plan checks the rule IDs, the actions and the positions. Ory checks the CEL expressions when it saves the hook: the condition must compile and evaluate to a bool, and the reason must evaluate to a string. A failed check shows as an API error that names the hook list and the rule, for example:
+
+```
+kratos_selfservice_flows_login_before: rules[0] (step-up): the action "require_aal2" is not allowed at login.before
+```
+
+A rule fails when Ory cannot evaluate its condition at runtime, for example for a trait that an identity does not have. Rules fail closed: if a rule fails and no rule blocks, the flow fails with HTTP 500. Check that a field exists with `has()` before you read it.
+
+## Hook Order
+
+The provider adds a new rules hook to the start of its hook list, as the Ory Console does. The hooks before a rules hook have already run when a rule blocks the flow, and the block does not undo them. A rules hook keeps its place when you change its rules.
+
+- At login `after`, Ory runs the global `selfservice.flows.login.after.hooks` only for a method whose own hook list is empty. A rules hook in the list of a method therefore stops the global hooks for that method. Copy the global hooks into the method's list if you use them.
+- At settings `after`, the rules hook must come before `verify_new_address`. `ory_project_config` adds `verify_new_address` to the start of the profile hook list when `selfservice_flows_settings_after_profile_hook_verify_new_address` changes to `true`. If you turn it on while a rules hook exists, run `terraform apply -replace` on the `ory_rules_hook` to move the rules hook back to the start.
+
+## Import
+
+Import a rules hook with `project_id:flow:timing`, or with `project_id:flow:after:auth_method` for timing `after` on the login, registration and settings flows:
+
+```shell
+terraform import ory_rules_hook.registration_geo <project-id>:registration:before
+terraform import 'ory_rules_hook.login_step_up["password"]' <project-id>:login:after:password
+```
+
+Create fails with `Rules Hook Already Exists` when the hook list already has a rules hook, for example one created in the Ory Console. Import that hook instead.
+
+{{ .SchemaMarkdown | trimspace }}
