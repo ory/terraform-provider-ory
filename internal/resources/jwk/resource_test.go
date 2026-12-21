@@ -205,9 +205,12 @@ func publicECKey(t *testing.T, kid string) ory.JsonWebKey {
 	require.NoError(t, err)
 	point := key.PublicKey().Bytes() // 0x04 || X || Y
 	return ory.JsonWebKey{
-		Kty: "EC", Crv: ory.PtrString("P-256"), Kid: kid, Use: "sig", Alg: "ES256",
-		X: ory.PtrString(base64.RawURLEncoding.EncodeToString(point[1:33])),
-		Y: ory.PtrString(base64.RawURLEncoding.EncodeToString(point[33:])),
+		Kty: "EC", Kid: ory.PtrString(kid), Use: ory.PtrString("sig"), Alg: ory.PtrString("ES256"),
+		AdditionalProperties: map[string]interface{}{
+			"crv": "P-256",
+			"x":   base64.RawURLEncoding.EncodeToString(point[1:33]),
+			"y":   base64.RawURLEncoding.EncodeToString(point[33:]),
+		},
 	}
 }
 
@@ -217,9 +220,11 @@ func publicRSAKey(t *testing.T, kid string) ory.JsonWebKey {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	return ory.JsonWebKey{
-		Kty: "RSA", Kid: kid, Use: "sig", Alg: "RS256",
-		N: ory.PtrString(base64.RawURLEncoding.EncodeToString(key.N.Bytes())),
-		E: ory.PtrString(base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())),
+		Kty: "RSA", Kid: ory.PtrString(kid), Use: ory.PtrString("sig"), Alg: ory.PtrString("RS256"),
+		AdditionalProperties: map[string]interface{}{
+			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+		},
 	}
 }
 
