@@ -1,24 +1,29 @@
 # Prerequisite: configure Keto namespaces first
 resource "ory_project_config" "main" {
-  keto_namespaces = ["documents", "folders", "groups", "projects"]
+  keto_namespaces = ["documents", "folders", "groups", "projects", "users"]
 }
 
-# Direct user permission: user-123 can view doc-456
+# Direct user permission: user-123 can view doc-456.
+# A user is a subject set with an empty relation.
 resource "ory_relationship" "user_view_doc" {
-  namespace  = "documents"
-  object     = "doc-456"
-  relation   = "viewer"
-  subject_id = "user-123"
+  namespace             = "documents"
+  object                = "doc-456"
+  relation              = "viewer"
+  subject_set_namespace = "users"
+  subject_set_object    = "user-123"
+  subject_set_relation  = ""
 
   depends_on = [ory_project_config.main]
 }
 
 # User is member of a group
 resource "ory_relationship" "user_in_group" {
-  namespace  = "groups"
-  object     = "engineering"
-  relation   = "member"
-  subject_id = "user-123"
+  namespace             = "groups"
+  object                = "engineering"
+  relation              = "member"
+  subject_set_namespace = "users"
+  subject_set_object    = "user-123"
+  subject_set_relation  = ""
 }
 
 # Group members can edit project (subject set)
@@ -56,16 +61,20 @@ locals {
 
 # Alice owns the private doc
 resource "ory_relationship" "alice_owns_private" {
-  namespace  = "documents"
-  object     = local.docs.private
-  relation   = "owner"
-  subject_id = local.users.alice
+  namespace             = "documents"
+  object                = local.docs.private
+  relation              = "owner"
+  subject_set_namespace = "users"
+  subject_set_object    = local.users.alice
+  subject_set_relation  = ""
 }
 
 # Bob can view the public doc
 resource "ory_relationship" "bob_views_public" {
-  namespace  = "documents"
-  object     = local.docs.public
-  relation   = "viewer"
-  subject_id = local.users.bob
+  namespace             = "documents"
+  object                = local.docs.public
+  relation              = "viewer"
+  subject_set_namespace = "users"
+  subject_set_object    = local.users.bob
+  subject_set_relation  = ""
 }

@@ -1,0 +1,6 @@
+resource "ory_relationship" "test" {
+  namespace  = "documents"
+  object     = "doc-subject-id"
+  relation   = "viewer"
+  subject_id = "alice@example.com"
+}

@@ -638,6 +638,7 @@ if [ "$(echo "$NAMESPACES" | jq 'length')" -gt 0 ] || [ -n "$NAMESPACE_LOCATION"
   fi
   echo "# Relationship tuples are data, not configuration; import selectively with an"
   echo "# ory_relationship import block whose id is \"namespace:object#relation@subject\"."
+  echo "# A subject set with an empty relation still ends in #, for example users:alice#."
   echo "# List tuples via GET /relation-tuples?namespace=<name> on the project API."
   echo
 fi

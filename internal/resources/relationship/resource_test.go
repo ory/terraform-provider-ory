@@ -5,10 +5,12 @@ package relationship_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/ory/terraform-provider-ory/internal/acctest"
@@ -32,11 +34,13 @@ func TestAccRelationshipResource_withResourceCredentials(t *testing.T) {
 					"ProjectAPIKey": project.APIKey,
 				}),
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttrSet("ory_relationship.test", "id"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "id", "documents:doc-creds-123#viewer@groups:group-creds-456#member"),
 					resource.TestCheckResourceAttr("ory_relationship.test", "namespace", "documents"),
 					resource.TestCheckResourceAttr("ory_relationship.test", "object", "doc-creds-123"),
 					resource.TestCheckResourceAttr("ory_relationship.test", "relation", "viewer"),
-					resource.TestCheckResourceAttr("ory_relationship.test", "subject_id", "user-creds-456"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "subject_set_namespace", "groups"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "subject_set_object", "group-creds-456"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "subject_set_relation", "member"),
 					resource.TestCheckResourceAttr("ory_relationship.test", "project_slug", project.Slug),
 				),
 			},
@@ -44,14 +48,33 @@ func TestAccRelationshipResource_withResourceCredentials(t *testing.T) {
 			{
 				ResourceName:            "ory_relationship.test",
 				ImportState:             true,
-				ImportStateId:           "documents:doc-creds-123#viewer@user-creds-456",
+				ImportStateId:           "documents:doc-creds-123#viewer@groups:group-creds-456#member",
 				ImportStateVerify:       true,
 				ImportStateVerifyIgnore: []string{"project_slug", "project_api_key"},
+			},
+			// Move the credentials to the provider. The relationship does not
+			// change, so the plan updates it in place and the apply succeeds
+			// (issue #508). The empty plan after the apply shows that the
+			// relationship is still in Ory.
+			{
+				Config: acctest.LoadTestConfig(t, "testdata/with_resource_credentials.tf.tmpl", map[string]string{}),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectResourceAction("ory_relationship.test", plancheck.ResourceActionUpdate),
+					},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("ory_relationship.test", "id", "documents:doc-creds-123#viewer@groups:group-creds-456#member"),
+					resource.TestCheckNoResourceAttr("ory_relationship.test", "project_slug"),
+					resource.TestCheckNoResourceAttr("ory_relationship.test", "project_api_key"),
+				),
 			},
 		},
 	})
 }
 
+// A user is a subject set with an empty relation, which every project accepts,
+// including a project with Keto strict mode on (issue #506).
 func TestAccRelationshipResource_basic(t *testing.T) {
 	resource.Test(t, resource.TestCase{
 		PreCheck: func() {
@@ -63,18 +86,21 @@ func TestAccRelationshipResource_basic(t *testing.T) {
 			{
 				Config: acctest.LoadTestConfig(t, "testdata/basic.tf.tmpl", nil),
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttrSet("ory_relationship.test", "id"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "id", "documents:doc-123#viewer@users:user-456#"),
 					resource.TestCheckResourceAttr("ory_relationship.test", "namespace", "documents"),
 					resource.TestCheckResourceAttr("ory_relationship.test", "object", "doc-123"),
 					resource.TestCheckResourceAttr("ory_relationship.test", "relation", "viewer"),
-					resource.TestCheckResourceAttr("ory_relationship.test", "subject_id", "user-456"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "subject_set_namespace", "users"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "subject_set_object", "user-456"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "subject_set_relation", ""),
+					resource.TestCheckNoResourceAttr("ory_relationship.test", "subject_id"),
 				),
 			},
-			// Import using the composite ID format: namespace:object#relation@subject_id
+			// The ID of a subject set with an empty relation ends in "#" (issue #507).
 			{
 				ResourceName:      "ory_relationship.test",
 				ImportState:       true,
-				ImportStateId:     "documents:doc-123#viewer@user-456",
+				ImportStateId:     "documents:doc-123#viewer@users:user-456#",
 				ImportStateVerify: true,
 			},
 		},
@@ -149,5 +175,67 @@ func checkServerSubjects(object string, want ...string) resource.TestCheckFunc {
 			return fmt.Errorf("subjects on documents:%s#viewer are %q, want %q", object, got, want)
 		}
 		return nil
+	}
+}
+
+// subject_id needs a project with Keto strict mode off. New projects have it
+// on, so the test skips on them (issue #506).
+func TestAccRelationshipResource_subjectID(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.AccPreCheck(t)
+			acctest.RequireKetoTests(t)
+			skipIfKetoStrictMode(t)
+		},
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: acctest.LoadTestConfig(t, "testdata/subject_id.tf.tmpl", nil),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("ory_relationship.test", "id", "documents:doc-subject-id#viewer@alice@example.com"),
+					resource.TestCheckResourceAttr("ory_relationship.test", "subject_id", "alice@example.com"),
+					resource.TestCheckNoResourceAttr("ory_relationship.test", "subject_set_namespace"),
+				),
+			},
+			// The subject ID contains "@", so the ID has 2. The import splits at
+			// the first "@" after the relation (issue #507).
+			{
+				ResourceName:      "ory_relationship.test",
+				ImportState:       true,
+				ImportStateId:     "documents:doc-subject-id#viewer@alice@example.com",
+				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
+// The error shows the reason from the API, not only "404 Not Found" (issue #505).
+func TestAccRelationshipResource_unknownNamespace(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck: func() {
+			acctest.AccPreCheck(t)
+			acctest.RequireKetoTests(t)
+		},
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config:      acctest.LoadTestConfig(t, "testdata/unknown_namespace.tf.tmpl", nil),
+				ExpectError: regexp.MustCompile(`Unknown\s+namespace\s+with\s+name\s+"tf-acc-unconfigured"`),
+			},
+		},
+	})
+}
+
+// skipIfKetoStrictMode skips the test when the test project has Keto strict
+// mode on, because the API then rejects subject_id with HTTP 400.
+func skipIfKetoStrictMode(t *testing.T) {
+	t.Helper()
+
+	strict, _, err := acctest.ProjectConfigValue(t, acctest.GetTestProjectID(t), "/services/permission/config/feature_flags/strict_mode")
+	if err != nil {
+		t.Fatalf("could not read Keto strict mode of the test project: %v", err)
+	}
+	if strict == true {
+		t.Skip("the test project has Keto strict mode on, which rejects subject_id")
 	}
 }
