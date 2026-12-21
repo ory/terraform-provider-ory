@@ -15,3 +15,12 @@ resource "ory_relationship" "folder_b" {
   subject_set_object    = "folder-b"
   subject_set_relation  = "editor"
 }
+
+resource "ory_relationship" "alice" {
+  namespace             = "documents"
+  object                = "doc-siblings"
+  relation              = "viewer"
+  subject_set_namespace = "users"
+  subject_set_object    = "alice"
+  subject_set_relation  = ""
+}
