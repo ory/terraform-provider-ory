@@ -54,9 +54,11 @@ func TestParseJWKS(t *testing.T) {
 		{name: "array instead of a set", raw: "[" + keyA + "]", wantErr: "not a valid JSON Web Key Set"},
 		{name: "single key instead of a set", raw: keyA, wantErr: "at least one key"},
 		{name: "empty keys array", raw: `{"keys":[]}`, wantErr: "at least one key"},
-		{name: "missing alg", raw: keySet(`{"kty":"EC","kid":"k","use":"sig"}`), wantErr: "required property alg"},
-		{name: "empty use", raw: keySet(`{"kty":"EC","kid":"k","use":"","alg":"ES256"}`), wantErr: `key 0 in jwks has an empty "use" member`},
-		{name: "empty kid", raw: keySet(keyA, `{"kty":"EC","kid":"","use":"sig","alg":"ES256"}`), wantErr: `key 1 in jwks has an empty "kid" member`},
+		{name: "missing alg", raw: keySet(`{"kty":"EC","kid":"k","use":"sig"}`), wantErr: `key 0 in jwks has no value for "alg"`},
+		{name: "missing kid", raw: keySet(keyA, `{"kty":"EC","use":"sig","alg":"ES256"}`), wantErr: `key 1 in jwks has no value for "kid"`},
+		{name: "missing kty", raw: keySet(`{"kid":"k","use":"sig","alg":"ES256"}`), wantErr: "required property kty"},
+		{name: "empty use", raw: keySet(`{"kty":"EC","kid":"k","use":"","alg":"ES256"}`), wantErr: `key 0 in jwks has no value for "use"`},
+		{name: "empty kid", raw: keySet(keyA, `{"kty":"EC","kid":"","use":"sig","alg":"ES256"}`), wantErr: `key 1 in jwks has no value for "kid"`},
 		{name: "duplicate kid", raw: keySet(keyA, keyA), wantErr: `more than one key with kid "key-a"`},
 	}
 	for _, tt := range tests {

@@ -1,0 +1,11 @@
+resource "ory_project_config" "test" {
+  selfservice_flows_login_after_password_hook_require_verified_address = [[ .RequireVerifiedAddress ]]
+}
+
+resource "ory_action" "hook_merge" {
+  count       = 3
+  flow        = "login"
+  timing      = "after"
+  auth_method = "password"
+  url         = "[[ .WebhookURL ]]/hook-merge-${count.index}"
+}

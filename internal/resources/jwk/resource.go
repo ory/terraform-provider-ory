@@ -268,9 +268,10 @@ func (r *JWKResource) ValidateConfig(ctx context.Context, req resource.ValidateC
 }
 
 // parseJWKS decodes a jwks document and rejects what Ory or the provider cannot
-// round-trip. Ory accepts a key without kid, alg, or use, but it then omits the
-// member on read and the SDK cannot decode the key. An empty keys array deletes
-// the set, and two keys with the same kid fail with a conflict.
+// round-trip. Every key needs kid, kty, alg, and use. Ory accepts a key without
+// kid, alg, or use and then omits the member on read, and the provider sorts
+// the keys and tells them apart by kid. An empty keys array deletes the set,
+// and two keys with the same kid fail with a conflict.
 func parseJWKS(raw string) (ory.JsonWebKeySet, error) {
 	var set ory.JsonWebKeySet
 	if err := json.Unmarshal([]byte(raw), &set); err != nil {
@@ -282,16 +283,16 @@ func parseJWKS(raw string) (ory.JsonWebKeySet, error) {
 	kids := make(map[string]bool, len(set.Keys))
 	for i, key := range set.Keys {
 		for _, member := range []struct{ name, value string }{
-			{"kid", key.Kid}, {"kty", key.Kty}, {"alg", key.Alg}, {"use", key.Use},
+			{"kid", key.GetKid()}, {"kty", key.GetKty()}, {"alg", key.GetAlg()}, {"use", key.GetUse()},
 		} {
 			if member.value == "" {
-				return set, fmt.Errorf("key %d in jwks has an empty %q member: every key needs kid, kty, alg, and use", i, member.name)
+				return set, fmt.Errorf("key %d in jwks has no value for %q: every key needs kid, kty, alg, and use", i, member.name)
 			}
 		}
-		if kids[key.Kid] {
-			return set, fmt.Errorf("jwks has more than one key with kid %q: every key needs its own kid", key.Kid)
+		if kids[key.GetKid()] {
+			return set, fmt.Errorf("jwks has more than one key with kid %q: every key needs its own kid", key.GetKid())
 		}
-		kids[key.Kid] = true
+		kids[key.GetKid()] = true
 	}
 	return set, nil
 }
@@ -302,7 +303,7 @@ func parseJWKS(raw string) (ory.JsonWebKeySet, error) {
 func encodeKeySet(set *ory.JsonWebKeySet) (string, error) {
 	sorted := *set
 	sorted.Keys = slices.Clone(set.Keys)
-	slices.SortFunc(sorted.Keys, func(a, b ory.JsonWebKey) int { return strings.Compare(a.Kid, b.Kid) })
+	slices.SortFunc(sorted.Keys, func(a, b ory.JsonWebKey) int { return strings.Compare(a.GetKid(), b.GetKid()) })
 	encoded, err := json.Marshal(sorted)
 	return string(encoded), err
 }
@@ -446,9 +447,9 @@ func (r *JWKResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 		// Ory generated the key, or this is the first read after an import: track
 		// the first key.
 		firstKey := jwks.Keys[0]
-		state.Algorithm = types.StringValue(firstKey.Alg)
-		state.Use = types.StringValue(firstKey.Use)
-		state.KeyID = types.StringValue(firstKey.Kid)
+		state.Algorithm = types.StringValue(firstKey.GetAlg())
+		state.Use = types.StringValue(firstKey.GetUse())
+		state.KeyID = types.StringValue(firstKey.GetKid())
 	} else if keys != state.Keys.ValueString() {
 		// The keys changed outside Terraform. Store the keys Ory serves in jwks,
 		// so the next plan shows the difference and the apply uploads jwks again.
