@@ -244,11 +244,17 @@ func wrapAPIError(err error, operation string) error {
 	}
 
 	if strings.Contains(errStr, "404") || strings.Contains(errStr, "Not Found") {
+		// The reason names what is missing, for example an unknown Keto namespace.
+		reason := ""
+		if debugInfo.ErrorReason != "" {
+			reason = "Error Reason: " + debugInfo.ErrorReason + "\n"
+		}
 		return fmt.Errorf("%s: resource not found (404).\n"+
 			"Verify the resource ID and project configuration.\n"+
 			"Request ID: %s\n"+
+			"%s"+
 			"Original error: %w",
-			operation, debugInfo.RequestID, err)
+			operation, debugInfo.RequestID, reason, err)
 	}
 
 	// For any other error, surface the HTTP status and raw response body so the
@@ -1750,7 +1756,7 @@ func (c *OryClient) CreateRelationship(ctx context.Context, body ory.CreateRelat
 	if httpResp != nil {
 		_ = httpResp.Body.Close()
 	}
-	return rel, err
+	return rel, wrapAPIError(err, "creating relationship")
 }
 
 // RelationshipSubject is the subject a relationship query matches: a subject
@@ -1788,7 +1794,7 @@ func (c *OryClient) GetRelationships(ctx context.Context, namespace string, obje
 	if httpResp != nil {
 		_ = httpResp.Body.Close()
 	}
-	return rels, err
+	return rels, wrapAPIError(err, "getting relationships")
 }
 
 // DeleteRelationships deletes every relationship matching the query. A field
@@ -1817,7 +1823,7 @@ func (c *OryClient) DeleteRelationships(ctx context.Context, namespace string, o
 	if httpResp != nil {
 		_ = httpResp.Body.Close()
 	}
-	return err
+	return wrapAPIError(err, "deleting relationships")
 }
 
 // =============================================================================

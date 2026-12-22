@@ -2,6 +2,7 @@ package relationship
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -67,18 +68,23 @@ A relationship tuple consists of:
 - **namespace**: The type of resource (e.g., "documents", "folders")
 - **object**: The specific resource ID
 - **relation**: The type of relationship (e.g., "viewer", "editor", "owner")
-- **subject**: Either a user ID or another relationship tuple (subject set)
+- **subject**: Either a subject set or a subject ID (` + "`subject_id`" + `)
 
 ## Example Usage
 
-### Simple User Permission
+### User Permission
+
+A user is a subject set with an empty relation. This form works on every
+project, including a project with Keto strict mode on:
 
 ` + "```hcl" + `
 resource "ory_relationship" "user_can_view" {
-  namespace  = "documents"
-  object     = "doc-123"
-  relation   = "viewer"
-  subject_id = "user-456"
+  namespace             = "documents"
+  object                = "doc-123"
+  relation              = "viewer"
+  subject_set_namespace = "users"
+  subject_set_object    = "user-456"
+  subject_set_relation  = ""
 }
 ` + "```" + `
 
@@ -105,6 +111,9 @@ is automatically a "viewer" of "doc-123" in the "documents" namespace.
 You must configure Ory Keto namespaces and permissions in your project
 configuration before creating relationships. Use ` + "`ory_project_config`" + ` or
 configure via the Ory Console.
+
+` + "`subject_id`" + ` works only on a project with Keto strict mode off. New projects
+have strict mode on, and the API rejects ` + "`subject_id`" + ` there with HTTP 400.
 `
 
 func (r *RelationshipResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
@@ -156,7 +165,7 @@ func (r *RelationshipResource) Schema(ctx context.Context, req resource.SchemaRe
 				},
 			},
 			"subject_id": schema.StringAttribute{
-				Description: "The subject ID (user ID). Mutually exclusive with subject_set_* attributes.",
+				Description: "The subject ID, for example a user ID. Mutually exclusive with subject_set_* attributes. A project with Keto strict mode on rejects subject_id, and new projects have strict mode on. On such a project, write a user as a subject set with an empty subject_set_relation.",
 				Optional:    true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
@@ -177,7 +186,7 @@ func (r *RelationshipResource) Schema(ctx context.Context, req resource.SchemaRe
 				},
 			},
 			"subject_set_relation": schema.StringAttribute{
-				Description: "The relation for a subject set.",
+				Description: "The relation for a subject set. An empty string makes the subject the object itself, for example the user alice in the users namespace.",
 				Optional:    true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
@@ -331,12 +340,19 @@ func (r *RelationshipResource) Read(ctx context.Context, req resource.ReadReques
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
+// Update runs only for a change to project_slug or project_api_key, because
+// every other attribute requires replacement. These 2 attributes select the
+// credentials, not the relationship, so Update writes them to state and does
+// not call the API.
 func (r *RelationshipResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	// Relationships are immutable - all changes require replacement
-	resp.Diagnostics.AddError(
-		"Update Not Supported",
-		"Relationships cannot be updated. Changes require resource replacement.",
-	)
+	var plan RelationshipResourceModel
+
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
 func (r *RelationshipResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -365,82 +381,87 @@ func (r *RelationshipResource) Delete(ctx context.Context, req resource.DeleteRe
 	}
 }
 
-// ImportState imports an existing relationship into Terraform state.
-// Import ID format: namespace:object#relation@subject
-// Where subject is either:
-// - A simple subject_id (e.g., "user-456")
-// - A subject_set in format "namespace:object#relation" (e.g., "folders:folder-789#editor")
+// ImportState imports an existing relationship into Terraform state. The import
+// ID is the ID that Create writes: namespace:object#relation@subject. See
+// parseRelationshipID for how the subject is read.
 //
 // Examples:
-// - Simple: documents:doc-123#viewer@user-456
+// - Subject ID: documents:doc-123#viewer@alice@example.com
 // - Subject set: documents:doc-123#viewer@folders:folder-789#editor
+// - Subject set with an empty relation: documents:doc-123#viewer@users:alice#
 func (r *RelationshipResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	id := req.ID
-
-	// Parse: namespace:object#relation@subject
-	// First split by @ to get subject
-	atIdx := strings.LastIndex(id, "@")
-	if atIdx == -1 {
+	rel, err := parseRelationshipID(req.ID)
+	if err != nil {
 		resp.Diagnostics.AddError(
 			"Invalid Import ID",
-			"Import ID must be in format: namespace:object#relation@subject. Missing '@' separator.",
+			fmt.Sprintf("Import ID must be in format: namespace:object#relation@subject. The ID %q has %s.", req.ID, err),
 		)
 		return
 	}
 
-	prefix := id[:atIdx]
-	subject := id[atIdx+1:]
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("namespace"), rel.Namespace)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("object"), rel.Object)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("relation"), rel.Relation)...)
 
-	// Parse prefix: namespace:object#relation
-	hashIdx := strings.LastIndex(prefix, "#")
-	if hashIdx == -1 {
-		resp.Diagnostics.AddError(
-			"Invalid Import ID",
-			"Import ID must be in format: namespace:object#relation@subject. Missing '#' separator.",
-		)
-		return
-	}
-
-	namespaceObject := prefix[:hashIdx]
-	relation := prefix[hashIdx+1:]
-
-	// Parse namespaceObject: namespace:object
-	colonIdx := strings.Index(namespaceObject, ":")
-	if colonIdx == -1 {
-		resp.Diagnostics.AddError(
-			"Invalid Import ID",
-			"Import ID must be in format: namespace:object#relation@subject. Missing ':' separator in namespace:object.",
-		)
-		return
-	}
-
-	namespace := namespaceObject[:colonIdx]
-	object := namespaceObject[colonIdx+1:]
-
-	// Set the basic attributes
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), id)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("namespace"), namespace)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("object"), object)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("relation"), relation)...)
-
-	// Check if subject is a subject_set (contains : and #) or simple subject_id
-	subjectColonIdx := strings.Index(subject, ":")
-	subjectHashIdx := strings.Index(subject, "#")
-	if subjectColonIdx > 0 && subjectHashIdx > subjectColonIdx {
-		// Subject set format: namespace:object#relation
-		subjectNamespaceObject := subject[:subjectHashIdx]
-		subjectRelation := subject[subjectHashIdx+1:]
-
-		subjectNamespace := subjectNamespaceObject[:subjectColonIdx]
-		subjectObject := subjectNamespaceObject[subjectColonIdx+1:]
-
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subject_set_namespace"), subjectNamespace)...)
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subject_set_object"), subjectObject)...)
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subject_set_relation"), subjectRelation)...)
+	if set := rel.SubjectSet; set != nil {
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subject_set_namespace"), set.Namespace)...)
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subject_set_object"), set.Object)...)
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subject_set_relation"), set.Relation)...)
 	} else {
-		// Simple subject_id
-		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subject_id"), subject)...)
+		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("subject_id"), rel.GetSubjectId())...)
 	}
+}
+
+// parseRelationshipID reads an ID that generateRelationshipID wrote.
+//
+// The relation ends at the first "@" after the first "#", as in Keto's own
+// tuple strings. Everything after that "@" is the subject, so a subject ID can
+// contain "@", for example alice@example.com. The relation starts after the
+// last "#" before that "@", so an object can contain "#".
+//
+// A subject is a subject set when its first "#" follows its first ":", for
+// example folders:folder-789#editor. A subject set with an empty relation ends
+// in "#", for example users:alice#. Every other subject is a subject ID, for
+// example urn:user:123. Keto prints users:alice for a subject set with an empty
+// relation. This parser reads users:alice as a subject ID, because a subject ID
+// can contain ":".
+func parseRelationshipID(id string) (*ory.Relationship, error) {
+	namespace, rest, ok := strings.Cut(id, ":")
+	if !ok {
+		return nil, errors.New("no ':' after the namespace")
+	}
+
+	hash := strings.Index(rest, "#")
+	if hash == -1 {
+		return nil, errors.New("no '#' before the relation")
+	}
+	at := strings.Index(rest[hash:], "@")
+	if at == -1 {
+		return nil, errors.New("no '@' before the subject")
+	}
+	at += hash
+	hash = strings.LastIndex(rest[:at], "#")
+
+	rel := &ory.Relationship{
+		Namespace: namespace,
+		Object:    rest[:hash],
+		Relation:  rest[hash+1 : at],
+	}
+
+	subject := rest[at+1:]
+	setColon, setHash := strings.Index(subject, ":"), strings.Index(subject, "#")
+	if setColon > 0 && setHash > setColon {
+		rel.SubjectSet = &ory.SubjectSet{
+			Namespace: subject[:setColon],
+			Object:    subject[setColon+1 : setHash],
+			Relation:  subject[setHash+1:],
+		}
+	} else {
+		rel.SubjectId = &subject
+	}
+
+	return rel, nil
 }
 
 // generateRelationshipID creates a composite ID for the relationship
