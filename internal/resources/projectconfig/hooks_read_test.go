@@ -163,3 +163,52 @@ func TestReadProjectConfig_UnreadableHooksKeepState(t *testing.T) {
 	assert.True(t, state.SelfserviceFlowsLoginAfterPasswordHookRequireVerifiedAddress.ValueBool())
 	assert.True(t, state.SelfserviceFlowsSettingsAfterProfileHookVerifyNewAddress.IsUnknown())
 }
+
+// The defaults of new projects read back from their own paths: the
+// revoke_active_sessions hook from the settings password and recovery hook
+// lists, and the flags from the oauth2 feature_flags object.
+func TestReadProjectConfig_NewProjectDefaults(t *testing.T) {
+	state := &ProjectConfigResourceModel{
+		SelfserviceFlowsSettingsAfterPasswordHookRevokeActiveSessions: types.BoolValue(false),
+		SelfserviceFlowsRecoveryAfterHookRevokeActiveSessions:         types.BoolValue(false),
+		OAuth2FeatureFlagsResourceIndicatorsEnabled:                   types.BoolValue(false),
+		OAuth2FeatureFlagsStrictClientAssertions:                      types.BoolValue(true),
+	}
+	project := &ory.Project{
+		Services: ory.ProjectServices{
+			Identity: &ory.ProjectServiceIdentity{Config: map[string]interface{}{
+				"selfservice": map[string]interface{}{
+					"flows": map[string]interface{}{
+						"settings": map[string]interface{}{"after": map[string]interface{}{
+							"password": map[string]interface{}{"hooks": []interface{}{
+								map[string]interface{}{"hook": "web_hook"},
+								map[string]interface{}{"hook": "revoke_active_sessions"},
+							}},
+						}},
+						"recovery": map[string]interface{}{"after": map[string]interface{}{
+							"hooks": []interface{}{
+								map[string]interface{}{"hook": "revoke_active_sessions"},
+								map[string]interface{}{"hook": "web_hook"},
+							},
+						}},
+					},
+				},
+			}},
+			Oauth2: &ory.ProjectServiceOAuth2{Config: map[string]interface{}{
+				"feature_flags": map[string]interface{}{
+					"resource_indicators_enabled":  true,
+					"strict_client_assertions":     false,
+					"token_hook_claim_replacement": true,
+				},
+			}},
+		},
+	}
+
+	(&ProjectConfigResource{}).readProjectConfig(context.Background(), project, state)
+
+	assert.True(t, state.SelfserviceFlowsSettingsAfterPasswordHookRevokeActiveSessions.ValueBool())
+	assert.True(t, state.SelfserviceFlowsRecoveryAfterHookRevokeActiveSessions.ValueBool())
+	assert.True(t, state.OAuth2FeatureFlagsResourceIndicatorsEnabled.ValueBool())
+	assert.False(t, state.OAuth2FeatureFlagsStrictClientAssertions.ValueBool())
+	assert.True(t, state.OAuth2FeatureFlagsTokenHookClaimReplacement.IsNull(), "an untracked flag must stay null")
+}

@@ -344,12 +344,15 @@ prefer the explicit `{project_id}/...` form in generated files.
   plan, and applying that plan disables public CORS on a project that has it
   enabled. The provider warns about this on import; set the attribute to the
   project's current value before the first apply.
-- **`ory_action` and `ory_project_config` share two hook arrays.** The
+- **`ory_action` and `ory_project_config` share hook arrays.** The
   `selfservice_flows_login_after_<method>_hook_require_verified_address`
-  attributes for the password, oidc, passkey and webauthn methods, and the three
-  `selfservice_flows_settings_after_profile_hook_*` attributes write into the
-  same `login.after.<method>.hooks` and `settings.after.profile.hooks` arrays
-  that `ory_action` read-modify-writes. The inventory script only reports
+  attributes for the password, oidc, passkey and webauthn methods, the three
+  `selfservice_flows_settings_after_profile_hook_*` attributes, and the two
+  `*_hook_revoke_active_sessions` attributes write into the same
+  `login.after.<method>.hooks`, `settings.after.profile.hooks`,
+  `settings.after.password.hooks` and `recovery.after.hooks` arrays that
+  `ory_action` read-modify-writes. New projects have `revoke_active_sessions`
+  in the last two arrays. The inventory script only reports
   `hook == "web_hook"` entries, so the non-webhook hooks those attributes
   control are invisible to it. Add them to `ORY_PROJECT_CONFIG_FIELDS` (they
   import as `true` when the hook is present and `false` when it is absent) or

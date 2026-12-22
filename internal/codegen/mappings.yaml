@@ -1817,3 +1817,27 @@ attributes:
       regex: "^([0-9]+(ns|us|ms|s|m|h))+$"
       regex_message: "must be a Go duration such as '1s', '5m', or '1h30m'"
 
+
+  # --- OAuth2 feature flags (issue #512), 2026-12-22 ---
+  # Not spec properties: the spec has no hydra_feature_flags_* property for
+  # these flags, so the patch path is explicit. Verified on a throwaway prod
+  # project: true and false round-trip at services.oauth2.config.feature_flags,
+  # one flag changes alone, and a patch of another oauth2 key keeps the stored
+  # values. New projects store all three as true. Older projects read false.
+  - name: oauth2_feature_flags_resource_indicators_enabled
+    go_field: OAuth2FeatureFlagsResourceIndicatorsEnabled
+    type: bool
+    patch_path: /services/oauth2/config/feature_flags/resource_indicators_enabled
+    description: "Whether Ory Hydra validates RFC 8707 resource indicators and uses them to narrow the audience of access tokens. When false, Ory Hydra treats the `resource` parameter as an extension parameter. Ory Network turns this on for new projects. Projects created earlier have it off until you set it. Ory plans to remove this flag in a later release."
+
+  - name: oauth2_feature_flags_strict_client_assertions
+    go_field: OAuth2FeatureFlagsStrictClientAssertions
+    type: bool
+    patch_path: /services/oauth2/config/feature_flags/strict_client_assertions
+    description: "Whether Ory Hydra requires a `private_key_jwt` client assertion to have the issuer identifier of the authorization server as its only audience. When false, Ory Hydra also accepts an audience that contains the token endpoint URL. Ory Network turns this on for new projects. Projects created earlier have it off until you set it. Ory plans to remove this flag in a later release."
+
+  - name: oauth2_feature_flags_token_hook_claim_replacement
+    go_field: OAuth2FeatureFlagsTokenHookClaimReplacement
+    type: bool
+    patch_path: /services/oauth2/config/feature_flags/token_hook_claim_replacement
+    description: "Whether a successful token webhook response replaces the custom access token and ID token claims when a client redeems an authorization code. When false, the claims from consent take precedence over the webhook response during the redemption. Ory Network turns this on for new projects. Projects created earlier have it off until you set it."

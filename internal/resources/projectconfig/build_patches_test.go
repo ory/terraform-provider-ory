@@ -1235,3 +1235,102 @@ func TestBuildRevisionPatches_NullFlagProducesNoPatches(t *testing.T) {
 	require.Len(t, patches, 1, "an explicit false must still be sent")
 	assert.Equal(t, false, patches[0].Value)
 }
+
+// Each revoke_active_sessions toggle edits its own hook list and keeps the
+// hooks that other resources added there. The recovery list sits directly
+// under recovery.after, because the recovery flow has no per-method lists.
+func TestBuildHookPatches_RevokeActiveSessions(t *testing.T) {
+	const (
+		settingsPath = "/services/identity/config/selfservice/flows/settings/after/password/hooks"
+		recoveryPath = "/services/identity/config/selfservice/flows/recovery/after/hooks"
+	)
+	revoke := map[string]interface{}{"hook": "revoke_active_sessions"}
+	webHook := map[string]interface{}{"hook": "web_hook", "config": map[string]interface{}{"url": "https://example.com/hook"}}
+	rules := map[string]interface{}{"hook": "rules", "config": map[string]interface{}{"rules": []interface{}{}}}
+	current := func(settingsHooks, recoveryHooks []interface{}) *ory.Project {
+		return projectWithIdentityConfig(map[string]interface{}{
+			"selfservice": map[string]interface{}{
+				"flows": map[string]interface{}{
+					"settings": map[string]interface{}{
+						"after": map[string]interface{}{
+							"password": map[string]interface{}{"hooks": settingsHooks},
+						},
+					},
+					"recovery": map[string]interface{}{
+						"after": map[string]interface{}{"hooks": recoveryHooks},
+					},
+				},
+			},
+		})
+	}
+
+	for _, tc := range []struct {
+		name         string
+		enabled      bool
+		current      *ory.Project
+		wantSettings []map[string]interface{}
+		wantRecovery []map[string]interface{}
+	}{
+		{
+			name:         "enable prepends the hook",
+			enabled:      true,
+			current:      current([]interface{}{webHook}, []interface{}{webHook}),
+			wantSettings: []map[string]interface{}{revoke, webHook},
+			wantRecovery: []map[string]interface{}{revoke, webHook},
+		},
+		{
+			// A rules hook must run first: the hooks before it have already
+			// run when a rule blocks the flow.
+			name:         "enable keeps a rules hook first",
+			enabled:      true,
+			current:      current([]interface{}{rules, webHook}, []interface{}{rules}),
+			wantSettings: []map[string]interface{}{rules, revoke, webHook},
+			wantRecovery: []map[string]interface{}{rules, revoke},
+		},
+		{
+			name:         "disable removes only the hook",
+			enabled:      false,
+			current:      current([]interface{}{revoke, webHook}, []interface{}{revoke}),
+			wantSettings: []map[string]interface{}{webHook},
+			wantRecovery: []map[string]interface{}{},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := &ProjectConfigResourceModel{
+				SelfserviceFlowsSettingsAfterPasswordHookRevokeActiveSessions: types.BoolValue(tc.enabled),
+				SelfserviceFlowsRecoveryAfterHookRevokeActiveSessions:         types.BoolValue(tc.enabled),
+			}
+
+			patches := buildHookPatches(plan, tc.current)
+			require.Len(t, patches, 2)
+			settings := findPatch(patches, settingsPath)
+			require.NotNil(t, settings, "expected a patch for %s", settingsPath)
+			assert.Equal(t, tc.wantSettings, settings.Value)
+			recovery := findPatch(patches, recoveryPath)
+			require.NotNil(t, recovery, "expected a patch for %s", recoveryPath)
+			assert.Equal(t, tc.wantRecovery, recovery.Value)
+		})
+	}
+}
+
+// The OAuth2 feature flags are not spec properties, so their patch paths are
+// written out in mappings.yaml. A null flag sends nothing.
+func TestBuildPatches_OAuth2FeatureFlags(t *testing.T) {
+	plan := &ProjectConfigResourceModel{
+		OAuth2FeatureFlagsResourceIndicatorsEnabled: types.BoolValue(true),
+		OAuth2FeatureFlagsStrictClientAssertions:    types.BoolValue(false),
+		OAuth2FeatureFlagsTokenHookClaimReplacement: types.BoolNull(),
+	}
+
+	patches := (&ProjectConfigResource{}).buildPatches(context.Background(), plan)
+	for path, want := range map[string]bool{
+		"/services/oauth2/config/feature_flags/resource_indicators_enabled": true,
+		"/services/oauth2/config/feature_flags/strict_client_assertions":    false,
+	} {
+		p := findPatch(patches, path)
+		require.NotNil(t, p, "expected a patch for %s", path)
+		assert.Equal(t, "replace", p.Op)
+		assert.Equal(t, want, p.Value)
+	}
+	assert.Nil(t, findPatch(patches, "/services/oauth2/config/feature_flags/token_hook_claim_replacement"))
+}

@@ -373,6 +373,12 @@ type ProjectConfigResourceModel struct {
 	SelfserviceFlowsSettingsAfterProfileHookNotifyPreviousAddresses           types.Bool   `tfsdk:"selfservice_flows_settings_after_profile_hook_notify_previous_addresses"`
 	SelfserviceFlowsSettingsAfterProfileHookNotifyPreviousAddressesRecipients types.String `tfsdk:"selfservice_flows_settings_after_profile_hook_notify_previous_addresses_recipients"`
 
+	// Session revocation hooks (custom: not in OpenAPI spec). These back the
+	// Ory Console toggles that revoke the other sessions of a user after a
+	// password change and after recovery.
+	SelfserviceFlowsSettingsAfterPasswordHookRevokeActiveSessions types.Bool `tfsdk:"selfservice_flows_settings_after_password_hook_revoke_active_sessions"`
+	SelfserviceFlowsRecoveryAfterHookRevokeActiveSessions         types.Bool `tfsdk:"selfservice_flows_recovery_after_hook_revoke_active_sessions"`
+
 	// Auto-discovered (review naming before release)
 	SelfserviceMethodsDeviceauthnEnabled types.Bool `tfsdk:"selfservice_methods_deviceauthn_enabled"`
 
@@ -460,6 +466,11 @@ type ProjectConfigResourceModel struct {
 	SelfserviceFlowsLoginBruteForceProtectionSecondFactorExponentialBackoffMax     types.String `tfsdk:"selfservice_flows_login_brute_force_protection_second_factor_exponential_backoff_max"`
 	SelfserviceFlowsLoginBruteForceProtectionSecondFactorMaxFailures               types.Int64  `tfsdk:"selfservice_flows_login_brute_force_protection_second_factor_max_failures"`
 	SelfserviceFlowsLoginBruteForceProtectionSecondFactorWindow                    types.String `tfsdk:"selfservice_flows_login_brute_force_protection_second_factor_window"`
+
+	// OAuth2 feature flags (not spec properties, explicit patch_path in mappings.yaml)
+	OAuth2FeatureFlagsResourceIndicatorsEnabled types.Bool `tfsdk:"oauth2_feature_flags_resource_indicators_enabled"`
+	OAuth2FeatureFlagsStrictClientAssertions    types.Bool `tfsdk:"oauth2_feature_flags_strict_client_assertions"`
+	OAuth2FeatureFlagsTokenHookClaimReplacement types.Bool `tfsdk:"oauth2_feature_flags_token_hook_claim_replacement"`
 }
 
 // --- Nested model types for session tokenizer templates and courier HTTP ---
@@ -997,6 +1008,27 @@ func (r *ProjectConfigResource) Schema(ctx context.Context, req resource.SchemaR
 			stringvalidator.OneOf("removed", "all_verified", "all"),
 			stringvalidator.AlsoRequires(path.MatchRoot("selfservice_flows_settings_after_profile_hook_notify_previous_addresses")),
 		},
+	}
+
+	// Session revocation hooks: Ory Network adds both to new projects.
+	// Projects created earlier have neither until they are turned on.
+	attrs["selfservice_flows_settings_after_password_hook_revoke_active_sessions"] = schema.BoolAttribute{
+		Description: "Enable the `revoke_active_sessions` hook after a password change in the settings flow. " +
+			"The hook revokes all other sessions of the user, and the session that changed the password stays active. " +
+			"Mirrors the Ory Console \"Revoke other sessions after password change\" toggle. " +
+			"Ory Network enables this hook on new projects. " +
+			"Existing hooks at this path, such as web hooks from `ory_action`, are preserved. " +
+			"Ory runs the flow-wide `selfservice.flows.settings.after.hooks` only while this password list is empty, " +
+			"so turning the hook on stops those flow-wide hooks after a password change.",
+		Optional: true,
+	}
+	attrs["selfservice_flows_recovery_after_hook_revoke_active_sessions"] = schema.BoolAttribute{
+		Description: "Enable the `revoke_active_sessions` hook after a successful account recovery. " +
+			"The hook revokes all other sessions of the user, and the session that the recovery created stays active. " +
+			"Mirrors the Ory Console \"Revoke other sessions after recovery\" toggle. " +
+			"Ory Network enables this hook on new projects. " +
+			"Existing hooks at this path, such as web hooks from `ory_action`, are preserved.",
+		Optional: true,
 	}
 
 	// Courier HTTP Delivery
@@ -1680,6 +1712,23 @@ func hookEntries(plan *ProjectConfigResourceModel) []hookEntry {
 				s.SelfserviceFlowsSettingsAfterProfileHookNotifyPreviousAddressesRecipients = types.StringValue(recipients)
 			},
 		},
+		{
+			Field:    plan.SelfserviceFlowsSettingsAfterPasswordHookRevokeActiveSessions,
+			PathKeys: []string{"selfservice", "flows", "settings", "after", "password"},
+			HookName: "revoke_active_sessions",
+			Set: func(s *ProjectConfigResourceModel, v types.Bool) {
+				s.SelfserviceFlowsSettingsAfterPasswordHookRevokeActiveSessions = v
+			},
+		},
+		{
+			// The recovery flow has no per-method hook lists.
+			Field:    plan.SelfserviceFlowsRecoveryAfterHookRevokeActiveSessions,
+			PathKeys: []string{"selfservice", "flows", "recovery", "after"},
+			HookName: "revoke_active_sessions",
+			Set: func(s *ProjectConfigResourceModel, v types.Bool) {
+				s.SelfserviceFlowsRecoveryAfterHookRevokeActiveSessions = v
+			},
+		},
 	}
 }
 
@@ -1784,6 +1833,7 @@ func readHookList(identityConfig map[string]interface{}, pathKeys []string) ([]m
 
 // setHookPresent returns a copy of hooks with the given hook name either
 // prepended (if present == true and missing) or removed (if present == false).
+// A prepended hook goes after a rules hook, so the rules hook stays first.
 // Other hook entries are preserved in their original order.
 //
 // A non-empty config replaces the config of the matching entry, so a change to
@@ -1808,8 +1858,15 @@ func setHookPresent(hooks []map[string]interface{}, hookName string, present boo
 	if present && !alreadyPresent {
 		// Prepended rather than appended: require_verified_address must run
 		// before any other hook on its flow, and the Ory Console orders it the
-		// same way.
-		filtered = append([]map[string]interface{}{hookMap(hookName, config)}, filtered...)
+		// same way. A rules hook (ory_rules_hook) stays ahead of it: the hooks
+		// before a rules hook have already run when a rule blocks the flow, so
+		// revoke_active_sessions in front of it would revoke sessions anyway.
+		// IndexFunc returns -1 without a rules hook, which prepends.
+		at := slices.IndexFunc(filtered, func(h map[string]interface{}) bool {
+			name, _ := h["hook"].(string)
+			return name == "rules"
+		}) + 1
+		filtered = slices.Insert(filtered, at, hookMap(hookName, config))
 	}
 	return filtered
 }

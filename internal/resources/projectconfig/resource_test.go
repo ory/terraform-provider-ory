@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1970,6 +1971,113 @@ func TestAccProjectConfigResource_passwordlessVerificationHooks(t *testing.T) {
 			},
 		},
 	})
+}
+
+// Ory Network turns on two revoke_active_sessions hooks and three OAuth2
+// feature flags for new projects (issue #512). The shared test project
+// predates these defaults, so the test turns all five on and then off again.
+func TestAccProjectConfigResource_newProjectDefaults(t *testing.T) {
+	attrs := []string{
+		"selfservice_flows_settings_after_password_hook_revoke_active_sessions",
+		"selfservice_flows_recovery_after_hook_revoke_active_sessions",
+		"oauth2_feature_flags_resource_indicators_enabled",
+		"oauth2_feature_flags_strict_client_assertions",
+		"oauth2_feature_flags_token_hook_claim_replacement",
+	}
+	config := func(enabled string) string {
+		return acctest.LoadTestConfig(t, "testdata/new_project_defaults.tf.tmpl", map[string]string{"Enabled": enabled})
+	}
+	checkAll := func(want string) resource.TestCheckFunc {
+		checks := make([]resource.TestCheckFunc, 0, len(attrs))
+		for _, name := range attrs {
+			checks = append(checks, resource.TestCheckResourceAttr("ory_project_config.test", name, want))
+		}
+		return resource.ComposeAggregateTestCheckFunc(checks...)
+	}
+	commonIgnores := []string{"cors_enabled", "selfservice_methods_password_config_min_password_length", "smtp_connection_uri"}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.AccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				// Registered here, not before resource.Test, so a skipped run
+				// never reads or creates a project.
+				PreConfig: func() { t.Cleanup(func() { turnOffNewProjectDefaults(t) }) },
+				Config:    config("true"),
+				Check:     checkAll("true"),
+			},
+			// Re-apply the same config to confirm no perpetual diff.
+			{
+				Config:   config("true"),
+				PlanOnly: true,
+			},
+			// Import then verify state. The bare import leaves the attributes unset.
+			{
+				ResourceName:            "ory_project_config.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: append(slices.Clone(attrs), commonIgnores...),
+			},
+			// Selected-field import must read every attribute from the live project.
+			{
+				ResourceName:            "ory_project_config.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateIdFunc:       selectedImportID(strings.Join(attrs, ",")),
+				ImportStateVerifyIgnore: commonIgnores,
+			},
+			// Turn all five off. The shared project had them off before the test.
+			{
+				Config: config("false"),
+				Check:  checkAll("false"),
+			},
+		},
+	})
+}
+
+// turnOffNewProjectDefaults removes both revoke_active_sessions hooks and sets
+// the three OAuth2 feature flags to false through the API, and keeps every
+// other hook. A run of TestAccProjectConfigResource_newProjectDefaults that
+// fails before its last step then still leaves the shared project with all
+// five off.
+func turnOffNewProjectDefaults(t *testing.T) {
+	t.Helper()
+
+	c, err := acctest.GetOryClient()
+	if err != nil {
+		t.Logf("Warning: could not create client to turn off the new project defaults: %v", err)
+		return
+	}
+
+	projectID := acctest.GetTestProjectID(t)
+	patches := []ory.JsonPatch{}
+	for _, flag := range []string{"resource_indicators_enabled", "strict_client_assertions", "token_hook_claim_replacement"} {
+		patches = append(patches, ory.JsonPatch{Op: "replace", Path: "/services/oauth2/config/feature_flags/" + flag, Value: false})
+	}
+	for _, hooksPath := range []string{
+		"/services/identity/config/selfservice/flows/settings/after/password/hooks",
+		"/services/identity/config/selfservice/flows/recovery/after/hooks",
+	} {
+		value, _, err := acctest.ProjectConfigValue(t, projectID, hooksPath)
+		if err != nil {
+			t.Logf("Warning: could not read %s to turn off the new project defaults: %v", hooksPath, err)
+			return
+		}
+		hooks, _ := value.([]interface{})
+		kept := []interface{}{}
+		for _, hook := range hooks {
+			if entry, _ := hook.(map[string]interface{}); entry["hook"] != "revoke_active_sessions" {
+				kept = append(kept, hook)
+			}
+		}
+		patches = append(patches, ory.JsonPatch{Op: "replace", Path: hooksPath, Value: kept})
+	}
+	if _, err := c.PatchProject(context.Background(), projectID, patches); err != nil {
+		t.Logf("Warning: failed to turn off the new project defaults: %v", err)
+		return
+	}
+	t.Log("Turned off the new project defaults on the test project")
 }
 
 func TestAccProjectConfigResource_oauth2Advanced(t *testing.T) {

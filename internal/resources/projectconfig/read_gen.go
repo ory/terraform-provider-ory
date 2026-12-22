@@ -784,6 +784,9 @@ func oauth2BoolReadEntries(state *ProjectConfigResourceModel) []BoolReadEntry {
 		{&state.OIDCDynamicClientRegistrationEnabled, []string{"oidc", "dynamic_client_registration", "enabled"}, false, nil},
 		{&state.OAuth2PreserveExtClaims, []string{"oauth2", "preserve_ext_claims"}, false, nil},
 		{&state.OAuth2GrantJWTOmitAssertionAudience, []string{"oauth2", "grant", "jwt", "omit_assertion_audience"}, false, nil},
+		{&state.OAuth2FeatureFlagsResourceIndicatorsEnabled, []string{"feature_flags", "resource_indicators_enabled"}, false, nil},
+		{&state.OAuth2FeatureFlagsStrictClientAssertions, []string{"feature_flags", "strict_client_assertions"}, false, nil},
+		{&state.OAuth2FeatureFlagsTokenHookClaimReplacement, []string{"feature_flags", "token_hook_claim_replacement"}, false, nil},
 	}
 }
 

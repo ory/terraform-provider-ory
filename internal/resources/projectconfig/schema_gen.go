@@ -1182,5 +1182,17 @@ func simpleSchemaAttributes() map[string]schema.Attribute {
 				),
 			},
 		},
+		"oauth2_feature_flags_resource_indicators_enabled": schema.BoolAttribute{
+			Description: "Whether Ory Hydra validates RFC 8707 resource indicators and uses them to narrow the audience of access tokens. When false, Ory Hydra treats the `resource` parameter as an extension parameter. Ory Network turns this on for new projects. Projects created earlier have it off until you set it. Ory plans to remove this flag in a later release.",
+			Optional:    true,
+		},
+		"oauth2_feature_flags_strict_client_assertions": schema.BoolAttribute{
+			Description: "Whether Ory Hydra requires a `private_key_jwt` client assertion to have the issuer identifier of the authorization server as its only audience. When false, Ory Hydra also accepts an audience that contains the token endpoint URL. Ory Network turns this on for new projects. Projects created earlier have it off until you set it. Ory plans to remove this flag in a later release.",
+			Optional:    true,
+		},
+		"oauth2_feature_flags_token_hook_claim_replacement": schema.BoolAttribute{
+			Description: "Whether a successful token webhook response replaces the custom access token and ID token claims when a client redeems an authorization code. When false, the claims from consent take precedence over the webhook response during the redemption. Ory Network turns this on for new projects. Projects created earlier have it off until you set it.",
+			Optional:    true,
+		},
 	}
 }
