@@ -1,0 +1,7 @@
+resource "ory_project_config" "test" {
+  selfservice_flows_settings_after_password_hook_revoke_active_sessions = [[ .Enabled ]]
+  selfservice_flows_recovery_after_hook_revoke_active_sessions          = [[ .Enabled ]]
+  oauth2_feature_flags_resource_indicators_enabled                      = [[ .Enabled ]]
+  oauth2_feature_flags_strict_client_assertions                         = [[ .Enabled ]]
+  oauth2_feature_flags_token_hook_claim_replacement                     = [[ .Enabled ]]
+}

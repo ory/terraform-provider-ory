@@ -436,6 +436,21 @@ resource "ory_project_config" "sign_in_after_registration" {
   selfservice_flows_registration_after_password_hook_session = true
 }
 
+# Ory Network turns on these two hooks and three OAuth2 feature flags for new
+# projects. Set them to give a project created earlier the same defaults. Each
+# hook toggle adds or removes only its own hook, so other hooks in the same
+# list are preserved.
+resource "ory_project_config" "new_project_defaults" {
+  # "Revoke other sessions after password change" and "after recovery".
+  selfservice_flows_settings_after_password_hook_revoke_active_sessions = true
+  selfservice_flows_recovery_after_hook_revoke_active_sessions          = true
+
+  # Check your OAuth2 clients before you turn on the first two flags.
+  oauth2_feature_flags_resource_indicators_enabled  = true
+  oauth2_feature_flags_strict_client_assertions     = true
+  oauth2_feature_flags_token_hook_claim_replacement = true
+}
+
 # OpenID Connect Dynamic Client Registration lets OAuth2 clients register
 # themselves at /oauth2/register. A client registered without an audience gets
 # the default audience. An explicit audience, including an empty list, takes
@@ -694,6 +709,44 @@ Leave the attribute out and the provider writes no scope at all, so Ory applies 
 -> **`feature_flags_legacy_require_verified_login_error` is not an enable switch.** It controls how a failed verified-address check is reported, a form error instead of a `continue_with` step. It has no effect unless a `require_verified_address` toggle is `true`. While the flag is `true`, Ory runs the check for password logins only and skips it for social, passkey and WebAuthn logins, so keep it at `false`, its default, when you enable the hook on those flows.
 
 The Ory Console additionally turns on `selfservice_flows_registration_after_password_hook_show_verification_ui` when you enable "Require verified address for login" on a project that signs users in after registration. The provider does not infer that for you. Set the attribute yourself if you want that behavior.
+
+## Session Revocation Hooks
+
+Two attributes toggle the [`revoke_active_sessions`](https://www.ory.com/docs/actions/revoke-active-sessions) hook. The hook revokes all other sessions of the user, and the session that ran the flow stays active.
+
+| Ory Console toggle | Attribute | Hook list |
+|---|---|---|
+| Revoke other sessions after password change | `selfservice_flows_settings_after_password_hook_revoke_active_sessions` | `selfservice.flows.settings.after.password.hooks` |
+| Revoke other sessions after recovery | `selfservice_flows_recovery_after_hook_revoke_active_sessions` | `selfservice.flows.recovery.after.hooks` |
+
+When an attribute changes to `true`, the provider adds the hook to the start of its list, as the Ory Console does. When it is `false`, the provider removes only that hook. Other hooks in the list, such as web hooks from `ory_action`, keep their place. An `ory_rules_hook` in the recovery list must stay first. See the hook order notes of `ory_rules_hook`.
+
+## OAuth2 Feature Flags
+
+Three attributes set feature flags of Ory Hydra:
+
+| Ory Console setting | Attribute | Ory documentation |
+|---|---|---|
+| Enable OAuth2 for MCP | `oauth2_feature_flags_resource_indicators_enabled` | [Resource indicators](https://www.ory.com/docs/hydra/guides/audiences) |
+| Validate client assertions strictly | `oauth2_feature_flags_strict_client_assertions` | [Client assertions](https://www.ory.com/docs/hydra/guides/jwt) |
+| Replace consent claims on authorization code redemption | `oauth2_feature_flags_token_hook_claim_replacement` | [OAuth2 webhooks](https://www.ory.com/docs/hydra/guides/claims-at-refresh) |
+
+~> Check your OAuth2 clients before you turn on the first two flags on a project in use. With resource indicators on, a token request fails with `invalid_target` if a `resource` value does not exactly match an audience of the client. With strict client assertions on, Ory Hydra rejects a `private_key_jwt` assertion whose audience is the token endpoint URL.
+
+## Defaults of New Projects
+
+Ory Network turns on both session revocation hooks and all three OAuth2 feature flags when it creates a project. Projects created before these defaults have them off. To give such a project the defaults of a new project, set all five attributes to `true`:
+
+```hcl
+resource "ory_project_config" "main" {
+  selfservice_flows_settings_after_password_hook_revoke_active_sessions = true
+  selfservice_flows_recovery_after_hook_revoke_active_sessions          = true
+
+  oauth2_feature_flags_resource_indicators_enabled  = true
+  oauth2_feature_flags_strict_client_assertions     = true
+  oauth2_feature_flags_token_hook_claim_replacement = true
+}
+```
 
 ## Code Channels per Factor
 
@@ -968,6 +1021,9 @@ This resource covers most simple (scalar and list) project configuration propert
 - `oauth2_device_authorization_token_polling_interval` (String) How often a non-interactive device should poll the OAuth 2.0 Device Authorization Grant token endpoint
 - `oauth2_device_authorization_user_code_entropy_preset` (String) Picks a preset for the OAuth 2.0 Device Authorization Grant user_code length and character set
 - `oauth2_exclude_not_before_claim` (Boolean) Exclude the `nbf` (not before) claim from access tokens.
+- `oauth2_feature_flags_resource_indicators_enabled` (Boolean) Whether Ory Hydra validates RFC 8707 resource indicators and uses them to narrow the audience of access tokens. When false, Ory Hydra treats the `resource` parameter as an extension parameter. Ory Network turns this on for new projects. Projects created earlier have it off until you set it. Ory plans to remove this flag in a later release.
+- `oauth2_feature_flags_strict_client_assertions` (Boolean) Whether Ory Hydra requires a `private_key_jwt` client assertion to have the issuer identifier of the authorization server as its only audience. When false, Ory Hydra also accepts an audience that contains the token endpoint URL. Ory Network turns this on for new projects. Projects created earlier have it off until you set it. Ory plans to remove this flag in a later release.
+- `oauth2_feature_flags_token_hook_claim_replacement` (Boolean) Whether a successful token webhook response replaces the custom access token and ID token claims when a client redeems an authorization code. When false, the claims from consent take precedence over the webhook response during the redemption. Ory Network turns this on for new projects. Projects created earlier have it off until you set it.
 - `oauth2_grant_jwt_iat_optional` (Boolean) Make the `iat` claim optional in JWT assertion grants (RFC 7523).
 - `oauth2_grant_jwt_jti_optional` (Boolean) Make the `jti` claim optional in JWT assertion grants (RFC 7523).
 - `oauth2_grant_jwt_max_ttl` (String) Maximum TTL for JWT assertions in grant flows (e.g. '720h').
@@ -1059,6 +1115,7 @@ This resource covers most simple (scalar and list) project configuration propert
 - `selfservice_flows_login_ui_url` (String) URL for the login UI.
 - `selfservice_flows_logout_after_default_browser_return_url` (String) Default return URL after logout.
 - `selfservice_flows_recovery_after_default_browser_return_url` (String) Default return URL after recovery.
+- `selfservice_flows_recovery_after_hook_revoke_active_sessions` (Boolean) Enable the `revoke_active_sessions` hook after a successful account recovery. The hook revokes all other sessions of the user, and the session that the recovery created stays active. Mirrors the Ory Console "Revoke other sessions after recovery" toggle. Ory Network enables this hook on new projects. Existing hooks at this path, such as web hooks from `ory_action`, are preserved.
 - `selfservice_flows_recovery_enabled` (Boolean) Enable password recovery flow.
 - `selfservice_flows_recovery_lifespan` (String) Lifespan of the recovery flow (e.g. '1h').
 - `selfservice_flows_recovery_notify_unknown_recipients` (Boolean) Send recovery notifications even when the email is not registered.
@@ -1085,6 +1142,7 @@ This resource covers most simple (scalar and list) project configuration propert
 - `selfservice_flows_settings_after_oidc_default_browser_return_url` (String) Return URL after updating OIDC connections in settings.
 - `selfservice_flows_settings_after_passkey_default_browser_return_url` (String) Return URL after updating passkey in settings.
 - `selfservice_flows_settings_after_password_default_browser_return_url` (String) Return URL after updating password in settings.
+- `selfservice_flows_settings_after_password_hook_revoke_active_sessions` (Boolean) Enable the `revoke_active_sessions` hook after a password change in the settings flow. The hook revokes all other sessions of the user, and the session that changed the password stays active. Mirrors the Ory Console "Revoke other sessions after password change" toggle. Ory Network enables this hook on new projects. Existing hooks at this path, such as web hooks from `ory_action`, are preserved.
 - `selfservice_flows_settings_after_profile_default_browser_return_url` (String) Return URL after updating profile in settings.
 - `selfservice_flows_settings_after_profile_hook_notify_previous_addresses` (Boolean) Enable the `notify_previous_addresses` hook after a profile settings update, emailing the identity's previous addresses when its verified addresses change. Mirrors the Ory Console "Notify previous addresses" toggle. Existing hooks at this path (e.g., `organization`) are preserved.
 - `selfservice_flows_settings_after_profile_hook_notify_previous_addresses_recipients` (String) Which previous addresses the `notify_previous_addresses` hook notifies: `removed` for addresses that no longer exist after the change, `all_verified` for every address verified before the change, or `all` for every address on the identity before the change. Requires `selfservice_flows_settings_after_profile_hook_notify_previous_addresses` to be set. Leave this attribute out to let Ory apply its own default of `removed`. Note that removing it after a scope was already applied stops managing the scope rather than resetting it.

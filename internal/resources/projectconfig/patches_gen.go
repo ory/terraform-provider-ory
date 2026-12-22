@@ -257,6 +257,9 @@ func simpleBoolPatchEntries(plan *ProjectConfigResourceModel) []BoolPatchEntry {
 		{&plan.SelfserviceFlowsLoginBruteForceProtectionEnabled, "/services/identity/config/selfservice/flows/login/brute_force_protection/enabled", nil},
 		{&plan.AccountExperienceShowLastUsedMethod, "/services/account_experience/config/show_last_used_method", nil},
 		{&plan.SelfserviceMethodsPasswordConfigHaveIBeenPwnedOnLogin, "/services/identity/config/selfservice/methods/password/config/haveibeenpwned_on_login", nil},
+		{&plan.OAuth2FeatureFlagsResourceIndicatorsEnabled, "/services/oauth2/config/feature_flags/resource_indicators_enabled", nil},
+		{&plan.OAuth2FeatureFlagsStrictClientAssertions, "/services/oauth2/config/feature_flags/strict_client_assertions", nil},
+		{&plan.OAuth2FeatureFlagsTokenHookClaimReplacement, "/services/oauth2/config/feature_flags/token_hook_claim_replacement", nil},
 	}
 }
 

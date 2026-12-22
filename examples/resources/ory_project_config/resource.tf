@@ -403,6 +403,21 @@ resource "ory_project_config" "sign_in_after_registration" {
   selfservice_flows_registration_after_password_hook_session = true
 }
 
+# Ory Network turns on these two hooks and three OAuth2 feature flags for new
+# projects. Set them to give a project created earlier the same defaults. Each
+# hook toggle adds or removes only its own hook, so other hooks in the same
+# list are preserved.
+resource "ory_project_config" "new_project_defaults" {
+  # "Revoke other sessions after password change" and "after recovery".
+  selfservice_flows_settings_after_password_hook_revoke_active_sessions = true
+  selfservice_flows_recovery_after_hook_revoke_active_sessions          = true
+
+  # Check your OAuth2 clients before you turn on the first two flags.
+  oauth2_feature_flags_resource_indicators_enabled  = true
+  oauth2_feature_flags_strict_client_assertions     = true
+  oauth2_feature_flags_token_hook_claim_replacement = true
+}
+
 # OpenID Connect Dynamic Client Registration lets OAuth2 clients register
 # themselves at /oauth2/register. A client registered without an audience gets
 # the default audience. An explicit audience, including an empty list, takes

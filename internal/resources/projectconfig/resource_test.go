@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1967,6 +1968,66 @@ func TestAccProjectConfigResource_passwordlessVerificationHooks(t *testing.T) {
 					resource.TestCheckResourceAttr("ory_project_config.test", webauthnRegistration, "false"),
 					resource.TestCheckResourceAttr("ory_project_config.test", webauthnLogin, "false"),
 				),
+			},
+		},
+	})
+}
+
+// Ory Network turns on two revoke_active_sessions hooks and three OAuth2
+// feature flags for new projects (issue #512). The shared test project
+// predates these defaults, so the test turns all five on and then off again.
+func TestAccProjectConfigResource_newProjectDefaults(t *testing.T) {
+	attrs := []string{
+		"selfservice_flows_settings_after_password_hook_revoke_active_sessions",
+		"selfservice_flows_recovery_after_hook_revoke_active_sessions",
+		"oauth2_feature_flags_resource_indicators_enabled",
+		"oauth2_feature_flags_strict_client_assertions",
+		"oauth2_feature_flags_token_hook_claim_replacement",
+	}
+	config := func(enabled string) string {
+		return acctest.LoadTestConfig(t, "testdata/new_project_defaults.tf.tmpl", map[string]string{"Enabled": enabled})
+	}
+	checkAll := func(want string) resource.TestCheckFunc {
+		checks := make([]resource.TestCheckFunc, 0, len(attrs))
+		for _, name := range attrs {
+			checks = append(checks, resource.TestCheckResourceAttr("ory_project_config.test", name, want))
+		}
+		return resource.ComposeAggregateTestCheckFunc(checks...)
+	}
+	commonIgnores := []string{"cors_enabled", "selfservice_methods_password_config_min_password_length", "smtp_connection_uri"}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { acctest.AccPreCheck(t) },
+		ProtoV6ProviderFactories: acctest.TestAccProtoV6ProviderFactories(),
+		Steps: []resource.TestStep{
+			{
+				Config: config("true"),
+				Check:  checkAll("true"),
+			},
+			// Re-apply the same config to confirm no perpetual diff.
+			{
+				Config:   config("true"),
+				PlanOnly: true,
+			},
+			// Import then verify state. The bare import leaves the attributes unset.
+			{
+				ResourceName:            "ory_project_config.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: append(slices.Clone(attrs), commonIgnores...),
+			},
+			// Selected-field import must read every attribute from the live project.
+			{
+				ResourceName:            "ory_project_config.test",
+				ImportState:             true,
+				ImportStateVerify:       true,
+				ImportStateIdFunc:       selectedImportID(strings.Join(attrs, ",")),
+				ImportStateVerifyIgnore: commonIgnores,
+			},
+			// Turn all five off. The shared project had them off before the test.
+			{
+				Config: config("false"),
+				Check:  checkAll("false"),
 			},
 		},
 	})
