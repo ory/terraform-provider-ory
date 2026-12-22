@@ -238,7 +238,9 @@ Two attributes toggle the [`revoke_active_sessions`](https://www.ory.com/docs/ac
 | Revoke other sessions after password change | `selfservice_flows_settings_after_password_hook_revoke_active_sessions` | `selfservice.flows.settings.after.password.hooks` |
 | Revoke other sessions after recovery | `selfservice_flows_recovery_after_hook_revoke_active_sessions` | `selfservice.flows.recovery.after.hooks` |
 
-When an attribute changes to `true`, the provider adds the hook to the start of its list, as the Ory Console does. When it is `false`, the provider removes only that hook. Other hooks in the list, such as web hooks from `ory_action`, keep their place. An `ory_rules_hook` in the recovery list must stay first. See the hook order notes of `ory_rules_hook`.
+When an attribute changes to `true`, the provider adds the hook to the start of its list. If the list has an `ory_rules_hook`, the hook goes right after it, so the rules hook stays first. When an attribute is `false`, the provider removes only that hook. Other hooks in the list, such as web hooks from `ory_action`, keep their place.
+
+~> If the project has hooks in `selfservice.flows.settings.after.hooks`, add them to the password list before you turn on `selfservice_flows_settings_after_password_hook_revoke_active_sessions`. Ory runs that flow-wide list only for a settings method whose own list is empty. When the password list holds `revoke_active_sessions`, the flow-wide hooks stop running after a password change. An `ory_action` with `flow = "settings"` and `timing = "after"` writes to the password list by default.
 
 ## OAuth2 Feature Flags
 

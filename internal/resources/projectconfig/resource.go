@@ -1017,7 +1017,9 @@ func (r *ProjectConfigResource) Schema(ctx context.Context, req resource.SchemaR
 			"The hook revokes all other sessions of the user, and the session that changed the password stays active. " +
 			"Mirrors the Ory Console \"Revoke other sessions after password change\" toggle. " +
 			"Ory Network enables this hook on new projects. " +
-			"Existing hooks at this path, such as web hooks from `ory_action`, are preserved.",
+			"Existing hooks at this path, such as web hooks from `ory_action`, are preserved. " +
+			"Ory runs the flow-wide `selfservice.flows.settings.after.hooks` only while this password list is empty, " +
+			"so turning the hook on stops those flow-wide hooks after a password change.",
 		Optional: true,
 	}
 	attrs["selfservice_flows_recovery_after_hook_revoke_active_sessions"] = schema.BoolAttribute{
@@ -1831,6 +1833,7 @@ func readHookList(identityConfig map[string]interface{}, pathKeys []string) ([]m
 
 // setHookPresent returns a copy of hooks with the given hook name either
 // prepended (if present == true and missing) or removed (if present == false).
+// A prepended hook goes after a rules hook, so the rules hook stays first.
 // Other hook entries are preserved in their original order.
 //
 // A non-empty config replaces the config of the matching entry, so a change to
@@ -1855,8 +1858,15 @@ func setHookPresent(hooks []map[string]interface{}, hookName string, present boo
 	if present && !alreadyPresent {
 		// Prepended rather than appended: require_verified_address must run
 		// before any other hook on its flow, and the Ory Console orders it the
-		// same way.
-		filtered = append([]map[string]interface{}{hookMap(hookName, config)}, filtered...)
+		// same way. A rules hook (ory_rules_hook) stays ahead of it: the hooks
+		// before a rules hook have already run when a rule blocks the flow, so
+		// revoke_active_sessions in front of it would revoke sessions anyway.
+		// IndexFunc returns -1 without a rules hook, which prepends.
+		at := slices.IndexFunc(filtered, func(h map[string]interface{}) bool {
+			name, _ := h["hook"].(string)
+			return name == "rules"
+		}) + 1
+		filtered = slices.Insert(filtered, at, hookMap(hookName, config))
 	}
 	return filtered
 }

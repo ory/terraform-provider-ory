@@ -1246,6 +1246,7 @@ func TestBuildHookPatches_RevokeActiveSessions(t *testing.T) {
 	)
 	revoke := map[string]interface{}{"hook": "revoke_active_sessions"}
 	webHook := map[string]interface{}{"hook": "web_hook", "config": map[string]interface{}{"url": "https://example.com/hook"}}
+	rules := map[string]interface{}{"hook": "rules", "config": map[string]interface{}{"rules": []interface{}{}}}
 	current := func(settingsHooks, recoveryHooks []interface{}) *ory.Project {
 		return projectWithIdentityConfig(map[string]interface{}{
 			"selfservice": map[string]interface{}{
@@ -1276,6 +1277,15 @@ func TestBuildHookPatches_RevokeActiveSessions(t *testing.T) {
 			current:      current([]interface{}{webHook}, []interface{}{webHook}),
 			wantSettings: []map[string]interface{}{revoke, webHook},
 			wantRecovery: []map[string]interface{}{revoke, webHook},
+		},
+		{
+			// A rules hook must run first: the hooks before it have already
+			// run when a rule blocks the flow.
+			name:         "enable keeps a rules hook first",
+			enabled:      true,
+			current:      current([]interface{}{rules, webHook}, []interface{}{rules}),
+			wantSettings: []map[string]interface{}{rules, revoke, webHook},
+			wantRecovery: []map[string]interface{}{rules, revoke},
 		},
 		{
 			name:         "disable removes only the hook",

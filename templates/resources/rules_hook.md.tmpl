@@ -56,8 +56,8 @@ A rule fails when Ory cannot evaluate its condition at runtime, for example for 
 The provider adds a new rules hook to the start of its hook list, as the Ory Console does. The hooks before a rules hook have already run when a rule blocks the flow, and the block does not undo them. A rules hook keeps its place when you change its rules.
 
 - At login `after`, Ory runs the global `selfservice.flows.login.after.hooks` only for a method whose own hook list is empty. A rules hook in the list of a method therefore stops the global hooks for that method. Copy the global hooks into the method's list if you use them.
-- At settings `after`, the rules hook must come before `verify_new_address`. `ory_project_config` adds `verify_new_address` to the start of the profile hook list when `selfservice_flows_settings_after_profile_hook_verify_new_address` changes to `true`. If you turn it on while a rules hook exists, run `terraform apply -replace` on the `ory_rules_hook` to move the rules hook back to the start.
-- At recovery `after`, the rules hook must come before `revoke_active_sessions`, or a blocked recovery still revokes the other sessions of the user. `ory_project_config` adds `revoke_active_sessions` to the start of the recovery hook list when `selfservice_flows_recovery_after_hook_revoke_active_sessions` changes to `true`. If you turn it on while a rules hook exists, run `terraform apply -replace` on the `ory_rules_hook` to move the rules hook back to the start.
+- At settings `after`, the rules hook must come before `verify_new_address`. At recovery `after`, it must come before `revoke_active_sessions`, or a blocked recovery still revokes the other sessions of the user.
+- `ory_project_config` adds the hook of a toggle, such as `verify_new_address` or `revoke_active_sessions`, right after an existing rules hook, so the rules hook stays first. The Ory Console adds `revoke_active_sessions` to the start of the recovery list instead. If a rules hook is no longer first, run `terraform apply -replace` on the `ory_rules_hook` to move it back to the start.
 
 ## Import
 
